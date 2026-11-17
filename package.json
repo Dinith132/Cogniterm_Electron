@@ -5,11 +5,12 @@
   "author": "Dinith <dinitharrow132@gmail.com>",
   "main": "dist/main.js",
   "scripts": {
-    "build": "tsc && electron-builder",
+    "copy-assets": "mkdir -p dist/assets && cp src/index.html dist/index.html && cp assets/style.css dist/assets/style.css",
+    "build": "tsc && npm run copy-assets && electron-builder",
     "watch": "tsc -w",
-    "dev": "concurrently \"npm run watch\" \"npm run electron\"",
+    "dev": "npm run copy-assets && concurrently \"npm run watch\" \"npm run electron\"",
     "electron": "electronmon ./dist/main.js",
-    "start": "electron ./dist/main.js",
+    "start": "npm run copy-assets && electron ./dist/main.js",
     "postinstall": "electron-builder install-app-deps",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
@@ -41,6 +42,7 @@
     },
     "files": [
       "dist/**/*",
+      "assets/**/*",
       "node_modules/**/*",
       "package.json"
     ],
