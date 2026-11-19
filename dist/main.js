@@ -62,12 +62,19 @@ const createWindow = () => {
     const userShells = {};
     electron_1.ipcMain.handle('run-command', async (event, cmd) => {
         const senderId = event.sender.id;
-        if (!userShells[senderId]) {
-            userShells[senderId] = (0, child_process_1.spawn)('/bin/zsh', [], {
+        if (!userShells[senderId] || userShells[senderId].exitCode !== null) {
+            const shellPath = process.env.SHELL || (process.platform === 'win32' ? 'powershell.exe' : '/bin/bash');
+            const shell = (0, child_process_1.spawn)(shellPath, [], {
                 stdio: ['pipe', 'pipe', 'pipe'],
                 cwd: process.cwd(),
                 env: { ...process.env, PS1: 'PROMPT_#END# ' }, // Custom prompt for detection
             });
+            shell.on('error', (err) => {
+                console.error('Shell process error:', err);
+                event.sender.send('stream-output', { text: `[Shell Error: ${err.message}]`, isError: true });
+                delete userShells[senderId];
+            });
+            userShells[senderId] = shell;
         }
         const shell = userShells[senderId];
         let finalCmd = cmd.trim();

@@ -4,7 +4,8 @@
 // ============================================================================
 
 // --- Backend Configuration (Single source of truth) ---
-const BACKEND_BASE = "http://localhost:8000";
+const _urlParamBackend = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("backend") : null;
+const BACKEND_BASE = _urlParamBackend || (window as any).BACKEND_BASE || "http://localhost:8000";
 const WS_URL = BACKEND_BASE.replace(/^http/, "ws") + "/ws";
 
 // --- DOM Elements: Navigation & Shell ---
@@ -249,12 +250,12 @@ function getOrCreateStepPanel(requestId: string, stepId: string, description?: s
         <span class="badge badge-active">${escapeHtml(stepId)}</span>
         <span>${escapeHtml(description || "")}</span>
       </div>
-      <div class="step-status-tag badge" id="statusTag-${requestId}-${stepId}">Running</div>
+      <div class="step-status-tag badge">Running</div>
     </div>
     <div class="step-panel-body">
-      <div class="step-reasoning" id="reasoning-${requestId}-${stepId}" style="display: none;"></div>
-      <div class="code-box" id="code-${requestId}-${stepId}" style="display: none;"></div>
-      <pre class="step-output-box" id="output-${requestId}-${stepId}" style="display: none;"></pre>
+      <div class="step-reasoning" style="display: none;"></div>
+      <div class="code-box" style="display: none;"></div>
+      <pre class="step-output-box" style="display: none;"></pre>
     </div>
   `;
 
@@ -317,14 +318,21 @@ function tryParseJSON(s: string): any | null {
 // ============================================================================
 
 function renderApprovalCard(
-  requestId: string,
+  requestId: string | null,
   stepId: string,
   code: string,
   stepDescription: string
 ) {
+  const reqId = requestId || currentRequestId || "";
+  const sId = stepId || "";
+
+  console.log(`[Cogniterm Debug] 1. Creating approval card: reqId="${reqId}", stepId="${sId}", code="${code}"`);
+
   const card = document.createElement("div");
   card.className = "approval-card state-pending";
-  card.id = `approval-${requestId}-${stepId}`;
+  card.dataset.requestId = reqId;
+  card.dataset.stepId = sId;
+  card.dataset.code = code;
 
   card.innerHTML = `
     <div class="approval-header">
@@ -333,105 +341,162 @@ function renderApprovalCard(
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
         </svg>
         <div>
-          <div class="approval-title">Approval Required: ${escapeHtml(stepId)}</div>
+          <div class="approval-title">Approval Required: ${escapeHtml(sId)}</div>
           <div class="approval-desc">${escapeHtml(stepDescription || "The agent wants to execute this command")}</div>
         </div>
       </div>
-      <span class="badge" id="cardBadge-${requestId}-${stepId}">Pending</span>
+      <span class="badge card-badge">Pending</span>
     </div>
 
     <div class="approval-code-wrap">
       <div class="code-box">${escapeHtml(code)}</div>
-      <pre class="step-output-box" id="approvalOutput-${requestId}-${stepId}" style="display: none;"></pre>
+      <pre class="step-output-box approval-output" style="display: none;"></pre>
     </div>
 
-    <div class="approval-actions" id="approvalActions-${requestId}-${stepId}">
-      <button class="btn btn-sm" id="btnReject-${requestId}-${stepId}">Reject</button>
-      <button class="btn btn-sm" id="btnApproveAll-${requestId}-${stepId}" title="Auto-run remaining steps in this session">Approve all</button>
-      <button class="btn btn-primary btn-sm" id="btnApprove-${requestId}-${stepId}">Approve</button>
+    <div class="approval-actions">
+      <button type="button" class="btn btn-sm btn-reject">Reject</button>
+      <button type="button" class="btn btn-sm btn-approve-all" title="Auto-run remaining steps in this session">Approve all</button>
+      <button type="button" class="btn btn-primary btn-sm btn-approve">Approve</button>
     </div>
   `;
 
   terminalEl.appendChild(card);
   terminalEl.scrollTop = terminalEl.scrollHeight;
 
-  const btnApprove = card.querySelector(`#btnApprove-${requestId}-${stepId}`) as HTMLButtonElement;
-  const btnReject = card.querySelector(`#btnReject-${requestId}-${stepId}`) as HTMLButtonElement;
-  const btnApproveAll = card.querySelector(`#btnApproveAll-${requestId}-${stepId}`) as HTMLButtonElement;
-  const cardBadge = card.querySelector(`#cardBadge-${requestId}-${stepId}`) as HTMLElement;
-  const actionsDiv = card.querySelector(`#approvalActions-${requestId}-${stepId}`) as HTMLElement;
-  const outPre = card.querySelector(`#approvalOutput-${requestId}-${stepId}`) as HTMLPreElement;
+  const btnApprove = card.querySelector(".btn-approve") as HTMLButtonElement | null;
+  const btnReject = card.querySelector(".btn-reject") as HTMLButtonElement | null;
+  const btnApproveAll = card.querySelector(".btn-approve-all") as HTMLButtonElement | null;
+  const cardBadge = card.querySelector(".card-badge") as HTMLElement | null;
+  const actionsDiv = card.querySelector(".approval-actions") as HTMLElement | null;
+  const outPre = card.querySelector(".approval-output") as HTMLPreElement | null;
 
-  // Approve single action
-  const executeApproval = async () => {
-    card.className = "approval-card state-running";
-    cardBadge.textContent = "Running";
-    cardBadge.className = "badge badge-active";
-    actionsDiv.style.display = "none";
-    outPre.style.display = "block";
-    outPre.textContent = "Executing command in terminal...";
+  console.log("[Cogniterm Debug] 1b. Buttons attached check:", {
+    btnApprove: !!btnApprove,
+    btnReject: !!btnReject,
+    btnApproveAll: !!btnApproveAll,
+  });
 
+  const executeApproval = async (isApproveAll: boolean = false) => {
+    console.log(`[Cogniterm Debug] 2. Approve clicked! isApproveAll=${isApproveAll}, reqId=${reqId}, stepId=${sId}`);
     try {
-      currentExecutingStepId = stepId;
+      if (cardBadge) {
+        cardBadge.textContent = "Running";
+        cardBadge.className = "badge badge-active";
+      }
+      card.className = "approval-card state-running";
+      if (actionsDiv) {
+        actionsDiv.style.display = "none";
+      }
+      if (outPre) {
+        outPre.style.display = "block";
+        outPre.textContent = "Executing command in terminal...";
+      }
+
+      currentExecutingStepId = sId;
+      console.log(`[Cogniterm Debug] 3a. Calling runLocalCommand with cmd: "${code}"`);
       const rawOutput = await runLocalCommand(code);
+      console.log(`[Cogniterm Debug] 3b. runLocalCommand finished! Length: ${rawOutput.length}, output: "${rawOutput.slice(0, 100)}"`);
+
       const cleaned = cleanCommandOutput(rawOutput);
       const success = !rawOutput.includes("[ERROR: Command timed out");
 
-      outPre.textContent = cleaned || "(No output)";
+      if (outPre) {
+        outPre.textContent = cleaned || "(No output)";
+      }
       card.className = "approval-card state-finished";
-      cardBadge.textContent = success ? "Finished" : "Failed";
-      cardBadge.className = success ? "badge badge-primary" : "badge";
+      if (cardBadge) {
+        cardBadge.textContent = success ? "Finished" : "Failed";
+        cardBadge.className = success ? "badge badge-primary" : "badge";
+      }
 
-      socket?.send(JSON.stringify({
+      const payload = {
         type: "EXECUTE_CODE_RESULT",
         code,
         output: cleaned,
         success,
-        request_id: requestId,
-        step_id: stepId,
-      }));
-    } catch (err: any) {
-      const errStr = err?.message || String(err);
-      outPre.textContent = "Error: " + errStr;
-      card.className = "approval-card state-finished";
-      cardBadge.textContent = "Error";
+        request_id: reqId,
+        step_id: sId,
+      };
 
-      socket?.send(JSON.stringify({
+      console.log(`[Cogniterm Debug] 4. socket.readyState=${socket?.readyState} (OPEN is ${WebSocket.OPEN}). Sending EXECUTE_CODE_RESULT:`, JSON.stringify(payload));
+
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        console.error("[Cogniterm Debug] ERROR: WebSocket is NOT open! ReadyState:", socket?.readyState);
+        appendErrorBanner("Cannot send command result: WebSocket is disconnected.");
+        return;
+      }
+
+      socket.send(JSON.stringify(payload));
+      console.log("[Cogniterm Debug] 4b. Successfully sent EXECUTE_CODE_RESULT over WebSocket!");
+    } catch (err: any) {
+      console.error("[Cogniterm Debug] Error in executeApproval:", err);
+      const errStr = err?.message || String(err);
+      if (outPre) {
+        outPre.textContent = "Error: " + errStr;
+      }
+      card.className = "approval-card state-finished";
+      if (cardBadge) {
+        cardBadge.textContent = "Error";
+      }
+
+      const failPayload = {
         type: "EXECUTE_CODE_RESULT",
         code,
         output: errStr,
         success: false,
-        request_id: requestId,
-        step_id: stepId,
-      }));
+        request_id: reqId,
+        step_id: sId,
+      };
+      console.log("[Cogniterm Debug] Sending failure EXECUTE_CODE_RESULT over socket:", JSON.stringify(failPayload));
+      socket?.send(JSON.stringify(failPayload));
     } finally {
       currentExecutingStepId = null;
     }
   };
 
-  btnApprove.addEventListener("click", () => {
-    executeApproval();
+  btnApprove?.addEventListener("click", () => {
+    executeApproval(false);
   });
 
-  btnApproveAll.addEventListener("click", () => {
+  btnApproveAll?.addEventListener("click", () => {
     sessionAutoApprove = true;
     updateModeBadge();
-    executeApproval();
+    executeApproval(true);
   });
 
-  btnReject.addEventListener("click", () => {
-    card.className = "approval-card state-rejected";
-    cardBadge.textContent = "Rejected";
-    cardBadge.className = "badge";
-    actionsDiv.style.display = "none";
+  btnReject?.addEventListener("click", () => {
+    console.log(`[Cogniterm Debug] 2-Reject. Reject clicked! reqId=${reqId}, stepId=${sId}`);
+    try {
+      card.className = "approval-card state-rejected";
+      if (cardBadge) {
+        cardBadge.textContent = "Rejected";
+        cardBadge.className = "badge";
+      }
+      if (actionsDiv) {
+        actionsDiv.style.display = "none";
+      }
 
-    socket?.send(JSON.stringify({
-      type: "COMMAND_REJECTED",
-      output: "[Command rejected by user]",
-      success: false,
-      request_id: requestId,
-      step_id: stepId,
-    }));
+      const rejectPayload = {
+        type: "COMMAND_REJECTED",
+        output: "[Command rejected by user]",
+        success: false,
+        request_id: reqId,
+        step_id: sId,
+      };
+
+      console.log(`[Cogniterm Debug] 4-Reject. socket.readyState=${socket?.readyState}. Sending COMMAND_REJECTED:`, JSON.stringify(rejectPayload));
+
+      if (!socket || socket.readyState !== WebSocket.OPEN) {
+        console.error("[Cogniterm Debug] ERROR: WebSocket is NOT open! ReadyState:", socket?.readyState);
+        appendErrorBanner("Cannot send rejection: WebSocket is disconnected.");
+        return;
+      }
+
+      socket.send(JSON.stringify(rejectPayload));
+      console.log("[Cogniterm Debug] 4b-Reject. Successfully sent COMMAND_REJECTED over WebSocket!");
+    } catch (err) {
+      console.error("[Cogniterm Debug] Error in reject click handler:", err);
+    }
   });
 }
 
@@ -556,7 +621,7 @@ function connectWs() {
       case "STEP_REASONING":
         if (stepId) {
           const panel = getOrCreateStepPanel(requestId, stepId);
-          const rEl = panel.querySelector(`#reasoning-${requestId}-${stepId}`) as HTMLElement;
+          const rEl = panel.querySelector(".step-reasoning") as HTMLElement;
           if (rEl) {
             rEl.style.display = "block";
             rEl.textContent = data.reasoning || "";
@@ -567,7 +632,7 @@ function connectWs() {
       case "STEP_CODE":
         if (stepId) {
           const panel = getOrCreateStepPanel(requestId, stepId);
-          const cEl = panel.querySelector(`#code-${requestId}-${stepId}`) as HTMLElement;
+          const cEl = panel.querySelector(".code-box") as HTMLElement;
           if (cEl) {
             cEl.style.display = "block";
             cEl.textContent = data.code || "";
@@ -578,19 +643,26 @@ function connectWs() {
       case "STEP_EXECUTION_REQUEST":
         if (stepId) {
           const code = (data.code ?? "").toString();
+          console.log(`[Cogniterm Debug] Received STEP_EXECUTION_REQUEST for step ${stepId}:`, {
+            autoApprove,
+            sessionAutoApprove,
+            code
+          });
           // Check approval mode
           if (autoApprove || sessionAutoApprove) {
             // Auto-run execution path
             currentExecutingStepId = stepId;
             const panel = getOrCreateStepPanel(requestId, stepId);
-            const outBox = panel.querySelector(`#output-${requestId}-${stepId}`) as HTMLElement;
+            const outBox = panel.querySelector(".step-output-box") as HTMLElement;
             if (outBox) {
               outBox.style.display = "block";
               outBox.textContent = "Running command in shell...";
             }
 
             try {
+              console.log("[Cogniterm Debug] Auto-run: calling runLocalCommand");
               const rawOut = await runLocalCommand(code);
+              console.log(`[Cogniterm Debug] Auto-run: finished runLocalCommand: "${rawOut.slice(0, 100)}"`);
               const cleaned = cleanCommandOutput(rawOut);
               const success = !rawOut.includes("[ERROR: Command timed out");
 
@@ -598,14 +670,16 @@ function connectWs() {
                 outBox.textContent = cleaned || "(No output)";
               }
 
-              socket?.send(JSON.stringify({
+              const payload = {
                 type: "EXECUTE_CODE_RESULT",
                 code,
                 output: cleaned,
                 success,
                 request_id: requestId,
                 step_id: stepId,
-              }));
+              };
+              console.log("[Cogniterm Debug] Auto-run: sending EXECUTE_CODE_RESULT:", JSON.stringify(payload));
+              socket?.send(JSON.stringify(payload));
             } catch (err: any) {
               const errStr = err?.message || String(err);
               if (outBox) {
@@ -624,6 +698,7 @@ function connectWs() {
             }
           } else {
             // Approval Mode path: Render interactive card
+            console.log(`[Cogniterm Debug] Calling renderApprovalCard for step ${stepId}`);
             renderApprovalCard(requestId, stepId, code, data.instructions || "");
           }
         }
@@ -633,7 +708,8 @@ function connectWs() {
       case "STEP_FAIL":
         if (stepId) {
           const isSuccess = type === "STEP_SUCCESS";
-          const tag = document.getElementById(`statusTag-${requestId}-${stepId}`);
+          const panel = stepPanels.get(requestId)?.get(stepId);
+          const tag = panel?.querySelector(".step-status-tag") as HTMLElement;
           if (tag) {
             tag.textContent = isSuccess ? "Success" : "Failed";
             tag.className = isSuccess ? "step-status-tag badge badge-primary" : "step-status-tag badge";
@@ -748,7 +824,12 @@ const w = window as any;
 if (w.appAPI?.terminal?.onStreamOutput) {
   w.appAPI.terminal.onStreamOutput((data: { text: string; isError: boolean }) => {
     if (currentRequestId && currentExecutingStepId) {
-      const outBox = document.getElementById(`output-${currentRequestId}-${currentExecutingStepId}`) as HTMLPreElement | null;
+      const panel = stepPanels.get(currentRequestId)?.get(currentExecutingStepId);
+      let outBox = panel?.querySelector(".step-output-box") as HTMLElement | null;
+      if (!outBox) {
+        const approvalCard = document.querySelector(`.approval-card[data-request-id="${currentRequestId}"][data-step-id="${currentExecutingStepId}"]`);
+        outBox = approvalCard?.querySelector(".approval-output") as HTMLElement | null;
+      }
       if (outBox && data.text) {
         const text = data.text.replace("PROMPT_#END#", "").replace(/_CURRENT_DIR:.*\n?/, "");
         if (text.trim()) {

@@ -1,4 +1,5 @@
-declare const BACKEND_BASE = "http://localhost:8000";
+declare const _urlParamBackend: string | null;
+declare const BACKEND_BASE: any;
 declare const WS_URL: string;
 declare const navConsoleBtn: HTMLAnchorElement;
 declare const navSettingsBtn: HTMLAnchorElement;
@@ -73,7 +74,7 @@ declare function runLocalCommand(cmd: string): Promise<string>;
 declare function cleanCommandOutput(output: string): string;
 declare function escapeHtml(str: string): string;
 declare function tryParseJSON(s: string): any | null;
-declare function renderApprovalCard(requestId: string, stepId: string, code: string, stepDescription: string): void;
+declare function renderApprovalCard(requestId: string | null, stepId: string, code: string, stepDescription: string): void;
 declare function connectWs(): void;
 declare function sendUserCommand(): void;
 declare const w: any;

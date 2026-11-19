@@ -33,12 +33,21 @@ const createWindow = (): void => {
   ipcMain.handle('run-command', async (event, cmd: string) => {
     const senderId = event.sender.id;
 
-    if (!userShells[senderId]) {
-      userShells[senderId] = spawn('/bin/zsh', [], {
+    if (!userShells[senderId] || userShells[senderId].exitCode !== null) {
+      const shellPath = process.env.SHELL || (process.platform === 'win32' ? 'powershell.exe' : '/bin/bash');
+      const shell = spawn(shellPath, [], {
         stdio: ['pipe', 'pipe', 'pipe'],
         cwd: process.cwd(),
         env: { ...process.env, PS1: 'PROMPT_#END# ' }, // Custom prompt for detection
       });
+
+      shell.on('error', (err) => {
+        console.error('Shell process error:', err);
+        event.sender.send('stream-output', { text: `[Shell Error: ${err.message}]`, isError: true });
+        delete userShells[senderId];
+      });
+
+      userShells[senderId] = shell;
     }
 
     const shell = userShells[senderId];
