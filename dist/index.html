@@ -1,26 +1,43 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cogniterm</title>
   <link rel="stylesheet" href="assets/style.css">
 </head>
+
 <body>
-  <!-- Window title bar (frameless drag header) -->
+  <!-- Window title bar (drag region isolated to .title-bar-title only) -->
   <header class="title-bar">
     <div class="title-bar-controls">
-      <button class="window-btn close" id="winCloseBtn" title="Close"></button>
-      <button class="window-btn minimize" id="winMinBtn" title="Minimize"></button>
-      <button class="window-btn maximize" id="winMaxBtn" title="Maximize"></button>
+      <button type="button" class="window-btn close" id="winCloseBtn" title="Close" aria-label="Close window"></button>
+      <button type="button" class="window-btn minimize" id="winMinBtn" title="Minimize"
+        aria-label="Minimize window"></button>
+      <button type="button" class="window-btn maximize" id="winMaxBtn" title="Maximize"
+        aria-label="Maximize window"></button>
     </div>
     <div class="title-bar-title">
       <span>Cogniterm</span>
       <span class="env-tag">/ env: zsh</span>
     </div>
     <div class="title-bar-actions">
-      <!-- subtle titlebar status or quick actions -->
-      <button class="btn btn-sm" id="quickReconnectBtn" title="Reconnect WebSocket">
+      <button type="button" class="btn btn-sm btn-icon" id="themeToggleBtn" title="Switch theme"
+        aria-label="Toggle light or dark theme">
+        <svg id="themeIconSun" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
+          stroke-width="2">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path
+            d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41">
+          </path>
+        </svg>
+        <svg id="themeIconMoon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
+          stroke-width="2" hidden>
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
+      </button>
+      <button type="button" class="btn btn-sm" id="quickReconnectBtn" title="Reconnect WebSocket">
         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="1 4 1 10 7 10"></polyline>
           <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
@@ -57,7 +74,9 @@
           <a class="nav-link" id="navSettingsBtn" data-view="settings">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
               <circle cx="12" cy="12" r="3"></circle>
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
+              </path>
             </svg>
             <span>Settings</span>
           </a>
@@ -88,7 +107,15 @@
             <div class="badge" id="autoRunBadge">Auto-run active</div>
           </div>
           <div class="view-actions">
-            <button class="btn btn-sm" id="clearSessionBtn" title="Clear console conversation">
+            <button type="button" class="btn btn-sm" id="toggleAllCommandsBtn"
+              title="Collapse or expand all command blocks">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="16 18 22 12 16 6"></polyline>
+                <polyline points="8 6 2 12 8 18"></polyline>
+              </svg>
+              <span id="toggleAllCommandsLabel">Hide all commands</span>
+            </button>
+            <button type="button" class="btn btn-sm" id="clearSessionBtn" title="Clear console conversation">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="1 4 1 10 7 10"></polyline>
                 <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
@@ -98,11 +125,64 @@
           </div>
         </div>
 
-        <!-- Scrollable Conversation & Terminal Stream -->
+        <!-- Console Workspace: Conversation Stream + Right Progress Drawer -->
         <div class="console-body">
-          <div class="terminal-scroll-area" id="terminal">
-            <!-- Messages, plan cards, approval cards, and execution panels appended dynamically -->
+          <div class="console-main-col">
+            <div class="terminal-scroll-area" id="terminal">
+              <!-- Messages, compact plan cards, and execution step panels appended dynamically -->
+            </div>
+
+            <!-- Jump to latest button (visible when user scrolls up) -->
+            <button type="button" class="jump-latest-btn" id="jumpToLatestBtn" hidden>
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="6 9 12 15 18 9"></polyline>
+              </svg>
+              <span>Jump to latest</span>
+            </button>
+
+            <!-- Sticky bottom working indicator -->
+            <div class="working-indicator" id="workingIndicator" hidden>
+              <div class="working-indicator-pill">
+                <svg class="spinner-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
+                  stroke-width="2">
+                  <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
+                </svg>
+                <span id="workingIndicatorText">Working...</span>
+              </div>
+            </div>
           </div>
+
+          <!-- Right Side Progress Drawer -->
+          <aside class="progress-drawer" id="progressDrawer" aria-label="Step Progress">
+            <div class="progress-drawer-header">
+              <span class="progress-drawer-title">Progress</span>
+              <button type="button" class="btn btn-sm btn-icon progress-collapse-btn" id="progressDrawerToggleBtn"
+                title="Collapse progress drawer" aria-label="Toggle progress drawer" aria-expanded="true">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </button>
+            </div>
+
+            <div class="progress-drawer-body">
+              <div class="progress-overview">
+                <div class="progress-summary-text" id="progressSummaryText">0 of 0 steps done</div>
+                <div class="progress-track" id="progressTrack">
+                  <div class="progress-fill" id="progressFill" style="width: 0%;"></div>
+                </div>
+              </div>
+
+              <div class="progress-empty" id="progressEmptyState">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <polyline points="12 7 12 12 15 14"></polyline>
+                </svg>
+                <span>Steps will appear here</span>
+              </div>
+
+              <div class="progress-steps-list" id="progressStepsList" hidden></div>
+            </div>
+          </aside>
         </div>
 
         <!-- Bottom Command Input Bar -->
@@ -112,8 +192,10 @@
             <span class="prompt-symbol">$</span>
           </div>
           <div class="input-box-wrapper">
-            <textarea id="commandInput" class="console-textarea" placeholder="Enter request or shell task (e.g. 'scan local network for active hosts')..." rows="1" spellcheck="false"></textarea>
-            <button id="sendBtn" class="btn btn-primary btn-sm" title="Send to agent">
+            <textarea id="commandInput" class="console-textarea"
+              placeholder="Enter request or shell task (e.g. 'scan local network for active hosts')..." rows="1"
+              spellcheck="false"></textarea>
+            <button type="button" id="sendBtn" class="btn btn-primary btn-sm" title="Send to agent">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="22" y1="2" x2="11" y2="13"></line>
                 <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
@@ -134,7 +216,7 @@
             <span class="badge">/ config.json</span>
           </div>
           <div class="view-actions">
-            <button class="btn btn-sm" id="refreshSettingsBtn">
+            <button type="button" class="btn btn-sm" id="refreshSettingsBtn">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="1 4 1 10 7 10"></polyline>
                 <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
@@ -153,17 +235,18 @@
               <div class="setting-card-header">
                 <div>
                   <h2 class="setting-card-title">API Keys</h2>
-                  <p class="setting-card-subtitle">Keys are tried in priority order. If one fails, Cogniterm fails over automatically.</p>
+                  <p class="setting-card-subtitle">Keys are tried in priority order. If one fails, Cogniterm fails over
+                    automatically.</p>
                 </div>
                 <span class="badge badge-active" id="failoverIndicatorBadge">● Failover Active</span>
               </div>
 
-              <div id="keysTableWrapper" style="overflow-x: auto;">
+              <div class="keys-table-wrapper" id="keysTableWrapper">
                 <table class="keys-table" id="keysTable">
                   <thead>
                     <tr>
                       <th style="width: 130px;">Provider</th>
-                      <th>Label & Key</th>
+                      <th>Label &amp; Key</th>
                       <th style="width: 170px;">Model</th>
                       <th style="width: 70px; text-align: center;">Priority</th>
                       <th style="width: 100px;">Status</th>
@@ -198,9 +281,8 @@
 
               <form id="addKeyForm">
                 <div class="form-grid">
-                  <!-- Provider Dropdown -->
                   <div class="form-group">
-                    <label class="form-label">Provider</label>
+                    <label class="form-label" for="newKeyProvider">Provider</label>
                     <select class="form-select" id="newKeyProvider">
                       <option value="gemini">Google Gemini</option>
                       <option value="openai">OpenAI</option>
@@ -210,19 +292,20 @@
                     </select>
                   </div>
 
-                  <!-- Label Input -->
                   <div class="form-group">
-                    <label class="form-label">Label</label>
+                    <label class="form-label" for="newKeyLabel">Label</label>
                     <input class="form-input" id="newKeyLabel" type="text" placeholder="e.g. Gemini Primary" required>
                   </div>
 
-                  <!-- API Key Password Field with Toggle -->
                   <div class="form-group">
-                    <label class="form-label">API Key Secret</label>
+                    <label class="form-label" for="newKeyValue">API Key Secret</label>
                     <div class="password-input-wrap">
-                      <input class="form-input" id="newKeyValue" type="password" placeholder="AIza... or sk-..." autocomplete="off" required>
-                      <button type="button" class="visibility-btn" id="toggleKeyVisibilityBtn" title="Toggle visibility">
-                        <svg id="keyEyeSvg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                      <input class="form-input" id="newKeyValue" type="password" placeholder="AIza... or sk-..."
+                        autocomplete="off" required>
+                      <button type="button" class="visibility-btn" id="toggleKeyVisibilityBtn" title="Toggle visibility"
+                        aria-label="Toggle API key visibility">
+                        <svg id="keyEyeSvg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
+                          stroke-width="2">
                           <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
                           <circle cx="12" cy="12" r="3"></circle>
                         </svg>
@@ -230,22 +313,20 @@
                     </div>
                   </div>
 
-                  <!-- Model Input (auto-filled suggestion, editable) -->
                   <div class="form-group">
-                    <label class="form-label">Model Identifier</label>
+                    <label class="form-label" for="newKeyModel">Model Identifier</label>
                     <input class="form-input" id="newKeyModel" type="text" placeholder="gemini-2.5-flash" required>
                   </div>
 
-                  <!-- Priority Input -->
                   <div class="form-group">
-                    <label class="form-label">Failover Priority</label>
+                    <label class="form-label" for="newKeyPriority">Failover Priority</label>
                     <input class="form-input" id="newKeyPriority" type="number" min="1" max="999" value="10" required>
-                    <span style="font-size: 11px; color: var(--text-dim); margin-top: 2px;">Lower number executes first</span>
+                    <span class="form-hint">Lower number executes first</span>
                   </div>
                 </div>
 
                 <div class="form-footer">
-                  <span style="font-size: 11px; color: var(--text-dim);" id="addKeyStatusMessage">Stored locally in SQLite</span>
+                  <span class="form-hint" id="addKeyStatusMessage">Stored locally in SQLite</span>
                   <button type="submit" class="btn btn-primary" id="addKeySubmitBtn">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
                       <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -259,17 +340,16 @@
 
             <!-- Card 3: Execution Settings -->
             <div class="setting-card">
-              <div style="display: flex; align-items: center; justify-content: space-between;">
+              <div class="setting-row-between">
                 <div>
-                  <div style="display: flex; align-items: center; gap: 8px;">
+                  <div class="setting-title-row">
                     <h2 class="setting-card-title">Auto-run commands</h2>
                     <span class="badge">Safety</span>
                   </div>
-                  <p class="setting-card-subtitle" style="margin-top: 4px;">
+                  <p class="setting-card-subtitle">
                     When off, you approve each terminal command before it runs. Recommended for live systems.
                   </p>
                 </div>
-                <!-- Toggle switch -->
                 <label class="switch-control" title="Toggle auto-run commands">
                   <input type="checkbox" id="autoApproveToggle">
                   <span class="switch-slider"></span>
@@ -284,6 +364,47 @@
     </main>
   </div>
 
+  <!-- Modern Liquid Glass Error / Confirm Modal -->
+  <div class="app-modal-overlay" id="appModalOverlay" hidden>
+    <div class="app-modal" id="appModal" role="dialog" aria-modal="true" aria-labelledby="appModalTitle">
+      <div class="app-modal-header">
+        <div class="app-modal-header-main">
+          <div class="app-modal-icon" id="appModalIcon"></div>
+          <div class="app-modal-titles">
+            <div class="app-modal-title-row">
+              <h3 class="app-modal-title" id="appModalTitle">Notice</h3>
+              <span class="badge" id="appModalBadge" hidden></span>
+            </div>
+            <p class="app-modal-subtitle" id="appModalSubtitle" hidden></p>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm btn-icon" id="appModalCloseBtn" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div class="app-modal-body">
+        <p class="app-modal-message" id="appModalMessage"></p>
+        <pre class="app-modal-details" id="appModalDetails" hidden></pre>
+      </div>
+
+      <div class="app-modal-footer">
+        <button type="button" class="btn btn-sm" id="appModalCopyBtn" hidden>Copy details</button>
+        <div class="app-modal-actions">
+          <button type="button" class="btn btn-sm" id="appModalCancelBtn" hidden>Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" id="appModalConfirmBtn">OK</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
   <script src="renderer.js"></script>
 </body>
+
 </html>

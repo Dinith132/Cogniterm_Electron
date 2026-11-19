@@ -1,6 +1,6 @@
 // ============================================================================
 // Cogniterm Desktop Renderer
-// Plain TypeScript, zero framework, shadcn-inspired monochrome precision UI.
+// Plain TypeScript, zero framework, high-contrast monochrome liquid glass UI.
 // ============================================================================
 
 // --- Backend Configuration (Single source of truth) ---
@@ -18,10 +18,13 @@ const sidebarStatusDot = document.getElementById("sidebarStatusDot") as HTMLElem
 const sidebarStatusLabel = document.getElementById("sidebarStatusLabel") as HTMLElement;
 const sidebarActiveProvider = document.getElementById("sidebarActiveProvider") as HTMLElement;
 
-const winCloseBtn = document.getElementById("winCloseBtn") as HTMLButtonElement;
-const winMinBtn = document.getElementById("winMinBtn") as HTMLButtonElement;
-const winMaxBtn = document.getElementById("winMaxBtn") as HTMLButtonElement;
-const quickReconnectBtn = document.getElementById("quickReconnectBtn") as HTMLButtonElement;
+const winCloseBtn = document.getElementById("winCloseBtn") as HTMLButtonElement | null;
+const winMinBtn = document.getElementById("winMinBtn") as HTMLButtonElement | null;
+const winMaxBtn = document.getElementById("winMaxBtn") as HTMLButtonElement | null;
+const quickReconnectBtn = document.getElementById("quickReconnectBtn") as HTMLButtonElement | null;
+const themeToggleBtn = document.getElementById("themeToggleBtn") as HTMLButtonElement | null;
+const themeIconSun = document.getElementById("themeIconSun") as HTMLElement | null;
+const themeIconMoon = document.getElementById("themeIconMoon") as HTMLElement | null;
 
 // --- DOM Elements: Console View ---
 const terminalEl = document.getElementById("terminal") as HTMLDivElement;
@@ -30,6 +33,19 @@ const sendBtn = document.getElementById("sendBtn") as HTMLButtonElement;
 const promptPathEl = document.getElementById("promptPath") as HTMLSpanElement;
 const autoRunBadge = document.getElementById("autoRunBadge") as HTMLDivElement;
 const clearSessionBtn = document.getElementById("clearSessionBtn") as HTMLButtonElement;
+const toggleAllCommandsBtn = document.getElementById("toggleAllCommandsBtn") as HTMLButtonElement | null;
+const toggleAllCommandsLabel = document.getElementById("toggleAllCommandsLabel") as HTMLSpanElement | null;
+const jumpToLatestBtn = document.getElementById("jumpToLatestBtn") as HTMLButtonElement | null;
+const workingIndicator = document.getElementById("workingIndicator") as HTMLDivElement | null;
+const workingIndicatorText = document.getElementById("workingIndicatorText") as HTMLSpanElement | null;
+
+// --- DOM Elements: Right Progress Drawer ---
+const progressDrawer = document.getElementById("progressDrawer") as HTMLElement | null;
+const progressDrawerToggleBtn = document.getElementById("progressDrawerToggleBtn") as HTMLButtonElement | null;
+const progressSummaryText = document.getElementById("progressSummaryText") as HTMLDivElement | null;
+const progressFill = document.getElementById("progressFill") as HTMLDivElement | null;
+const progressEmptyState = document.getElementById("progressEmptyState") as HTMLDivElement | null;
+const progressStepsList = document.getElementById("progressStepsList") as HTMLDivElement | null;
 
 // --- DOM Elements: Settings View ---
 const refreshSettingsBtn = document.getElementById("refreshSettingsBtn") as HTMLButtonElement;
@@ -45,6 +61,21 @@ const newKeyModel = document.getElementById("newKeyModel") as HTMLInputElement;
 const newKeyPriority = document.getElementById("newKeyPriority") as HTMLInputElement;
 const toggleKeyVisibilityBtn = document.getElementById("toggleKeyVisibilityBtn") as HTMLButtonElement;
 const addKeyStatusMessage = document.getElementById("addKeyStatusMessage") as HTMLSpanElement;
+
+// --- DOM Elements: Modal & Toasts ---
+const appModalOverlay = document.getElementById("appModalOverlay") as HTMLDivElement | null;
+const appModal = document.getElementById("appModal") as HTMLDivElement | null;
+const appModalIcon = document.getElementById("appModalIcon") as HTMLDivElement | null;
+const appModalTitle = document.getElementById("appModalTitle") as HTMLHeadingElement | null;
+const appModalSubtitle = document.getElementById("appModalSubtitle") as HTMLParagraphElement | null;
+const appModalBadge = document.getElementById("appModalBadge") as HTMLSpanElement | null;
+const appModalCloseBtn = document.getElementById("appModalCloseBtn") as HTMLButtonElement | null;
+const appModalMessage = document.getElementById("appModalMessage") as HTMLParagraphElement | null;
+const appModalDetails = document.getElementById("appModalDetails") as HTMLPreElement | null;
+const appModalCopyBtn = document.getElementById("appModalCopyBtn") as HTMLButtonElement | null;
+const appModalCancelBtn = document.getElementById("appModalCancelBtn") as HTMLButtonElement | null;
+const appModalConfirmBtn = document.getElementById("appModalConfirmBtn") as HTMLButtonElement | null;
+const toastContainer = document.getElementById("toastContainer") as HTMLDivElement | null;
 
 // --- State Types ---
 interface ApiKeyItem {
@@ -64,21 +95,46 @@ interface SettingsData {
   auto_approve: boolean;
 }
 
+type ThemeMode = "dark" | "light";
+type StepProgressStatus = "pending" | "running" | "waiting" | "done" | "failed" | "rejected" | "retrying";
+
+interface ProgressStepItem {
+  stepId: string;
+  index: number;
+  description: string;
+  status: StepProgressStatus;
+  attempt: number;
+}
+
+interface ClassifiedError {
+  title: string;
+  subtitle: string;
+  badge: string;
+  guidance: string;
+  details: string;
+}
+
+// --- Storage Keys ---
+const THEME_STORAGE_KEY = "cogniterm-theme";
+const PROGRESS_COLLAPSED_KEY = "cogniterm-progress-collapsed";
+const HIDE_COMMANDS_KEY = "cogniterm-hide-commands";
+
 // --- Application State ---
 let socket: WebSocket | null = null;
 let currentRequestId: string | null = null;
 let currentExecutingStepId: string | null = null;
 let currentDir = "~";
 
-// Execution & approval state
-let autoApprove = true;              // Stored preference from backend
-let sessionAutoApprove = false;       // "Approve all" for the current request only
+let autoApprove = true;
+let sessionAutoApprove = false;
 
 const stepPanels = new Map<string, Map<string, HTMLElement>>();
-let planningSpinnerEl: HTMLElement | null = null;
-let summarySpinnerEl: HTMLElement | null = null;
+let progressSteps: ProgressStepItem[] = [];
+let progressRequestId: string | null = null;
+let isUserNearBottom = true;
+let hideAllCommands = false;
+let modalResolver: ((confirmed: boolean) => void) | null = null;
 
-// Provider default model suggestions (editable by user)
 const DEFAULT_MODELS: Record<string, string> = {
   gemini: "gemini-2.5-flash",
   openai: "gpt-4o-mini",
@@ -86,6 +142,288 @@ const DEFAULT_MODELS: Record<string, string> = {
   grok: "grok-beta",
   openrouter: "openai/gpt-4o-mini",
 };
+
+// ============================================================================
+// Safe Storage Helpers
+// ============================================================================
+
+function safeStorageGet(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+// ============================================================================
+// Theme Toggle (High-Contrast Dark / Light)
+// ============================================================================
+
+function applyTheme(theme: ThemeMode) {
+  document.documentElement.setAttribute("data-theme", theme);
+  if (themeIconSun) {
+    (themeIconSun as unknown as HTMLElement).hidden = theme === "light";
+  }
+  if (themeIconMoon) {
+    (themeIconMoon as unknown as HTMLElement).hidden = theme === "dark";
+  }
+  if (themeToggleBtn) {
+    themeToggleBtn.title = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+  }
+}
+
+function initTheme() {
+  const saved = safeStorageGet(THEME_STORAGE_KEY);
+  const initial: ThemeMode = saved === "light" || saved === "dark" ? saved : "dark";
+  applyTheme(initial);
+}
+
+themeToggleBtn?.addEventListener("click", () => {
+  const current = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  const next: ThemeMode = current === "dark" ? "light" : "dark";
+  applyTheme(next);
+  safeStorageSet(THEME_STORAGE_KEY, next);
+});
+
+initTheme();
+
+// ============================================================================
+// Smart Auto-Scroll Helper
+// ============================================================================
+
+function updateNearBottomFlag() {
+  if (!terminalEl || terminalEl.offsetParent === null) return;
+  const distanceFromBottom = terminalEl.scrollHeight - terminalEl.scrollTop - terminalEl.clientHeight;
+  isUserNearBottom = distanceFromBottom <= 80;
+  if (isUserNearBottom && jumpToLatestBtn) {
+    jumpToLatestBtn.hidden = true;
+  }
+}
+
+function smartScrollToBottom(force: boolean = false) {
+  if (!terminalEl) return;
+  if (force || isUserNearBottom) {
+    terminalEl.scrollTop = terminalEl.scrollHeight;
+    isUserNearBottom = true;
+    if (jumpToLatestBtn) {
+      jumpToLatestBtn.hidden = true;
+    }
+  } else if (jumpToLatestBtn) {
+    jumpToLatestBtn.hidden = false;
+  }
+}
+
+terminalEl?.addEventListener("scroll", updateNearBottomFlag);
+
+jumpToLatestBtn?.addEventListener("click", () => {
+  smartScrollToBottom(true);
+});
+
+// ============================================================================
+// Modern Modals, Error Classification & Toasts
+// ============================================================================
+
+function classifyError(rawMessage: string, fallbackTitle: string = "Operation failed"): ClassifiedError {
+  const text = (rawMessage || "").trim();
+  const lower = text.toLowerCase();
+
+  if (
+    lower.includes("429") ||
+    lower.includes("rate limit") ||
+    lower.includes("ratelimit") ||
+    lower.includes("quota") ||
+    lower.includes("resource_exhausted") ||
+    lower.includes("too many requests")
+  ) {
+    return {
+      title: "Rate limit reached",
+      subtitle: "Provider quota or request-per-minute threshold exceeded",
+      badge: "429 Rate Limit",
+      guidance: "Wait a moment before retrying, or add a backup API key in Settings for automatic failover.",
+      details: text,
+    };
+  }
+
+  if (
+    lower.includes("401") ||
+    lower.includes("403") ||
+    lower.includes("unauthorized") ||
+    lower.includes("invalid api key") ||
+    lower.includes("api_key_invalid") ||
+    lower.includes("authentication")
+  ) {
+    return {
+      title: "Authentication error",
+      subtitle: "API credential rejected by provider",
+      badge: "Auth Error",
+      guidance: "Check that your API key is valid, active, and has access to the configured model.",
+      details: text,
+    };
+  }
+
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("network") ||
+    lower.includes("econnrefused") ||
+    lower.includes("timeout") ||
+    lower.includes("timed out")
+  ) {
+    return {
+      title: "Connection issue",
+      subtitle: "Unable to reach backend or upstream model API",
+      badge: "Network",
+      guidance: "Confirm the local backend service is running and your network connection is active.",
+      details: text,
+    };
+  }
+
+  return {
+    title: fallbackTitle,
+    subtitle: "Review the details below",
+    badge: "Error",
+    guidance: text || "An unexpected error occurred.",
+    details: text,
+  };
+}
+
+function showToast(message: string, isError: boolean = false) {
+  if (!toastContainer) return;
+  const toast = document.createElement("div");
+  toast.className = isError ? "toast-msg is-error" : "toast-msg";
+  toast.textContent = message;
+  toastContainer.appendChild(toast);
+  setTimeout(() => {
+    toast.remove();
+  }, 3000);
+}
+
+function closeModal(result: boolean) {
+  if (appModalOverlay) {
+    appModalOverlay.hidden = true;
+  }
+  if (modalResolver) {
+    const resolve = modalResolver;
+    modalResolver = null;
+    resolve(result);
+  }
+}
+
+function openModal(options: {
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  message: string;
+  details?: string;
+  isError?: boolean;
+  confirmText?: string;
+  cancelText?: string;
+}): Promise<boolean> {
+  if (!appModalOverlay || !appModal) {
+    return Promise.resolve(false);
+  }
+
+  if (modalResolver) {
+    modalResolver(false);
+    modalResolver = null;
+  }
+
+  appModal.classList.toggle("is-error", !!options.isError);
+
+  if (appModalIcon) {
+    appModalIcon.innerHTML = options.isError
+      ? `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>`
+      : `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`;
+  }
+
+  if (appModalTitle) appModalTitle.textContent = options.title;
+
+  if (appModalSubtitle) {
+    appModalSubtitle.textContent = options.subtitle || "";
+    appModalSubtitle.hidden = !options.subtitle;
+  }
+
+  if (appModalBadge) {
+    appModalBadge.textContent = options.badge || "";
+    appModalBadge.className = options.isError ? "badge badge-error" : "badge";
+    appModalBadge.hidden = !options.badge;
+  }
+
+  if (appModalMessage) appModalMessage.textContent = options.message;
+
+  const hasDetails = !!(options.details && options.details.trim() && options.details.trim() !== options.message.trim());
+  if (appModalDetails) {
+    appModalDetails.textContent = options.details || "";
+    appModalDetails.hidden = !hasDetails;
+  }
+  if (appModalCopyBtn) {
+    appModalCopyBtn.hidden = !options.details;
+  }
+
+  if (appModalCancelBtn) {
+    appModalCancelBtn.textContent = options.cancelText || "Cancel";
+    appModalCancelBtn.hidden = !options.cancelText;
+  }
+
+  if (appModalConfirmBtn) {
+    appModalConfirmBtn.textContent = options.confirmText || "OK";
+  }
+
+  appModalOverlay.hidden = false;
+
+  return new Promise<boolean>((resolve) => {
+    modalResolver = resolve;
+  });
+}
+
+function showErrorModal(rawMessage: string, fallbackTitle?: string) {
+  const info = classifyError(rawMessage, fallbackTitle);
+  void openModal({
+    title: info.title,
+    subtitle: info.subtitle,
+    badge: info.badge,
+    message: info.guidance,
+    details: info.details,
+    isError: true,
+    confirmText: "Dismiss",
+  });
+}
+
+function showConfirmModal(title: string, message: string, confirmText: string = "Confirm"): Promise<boolean> {
+  return openModal({
+    title,
+    message,
+    isError: false,
+    confirmText,
+    cancelText: "Cancel",
+  });
+}
+
+appModalCloseBtn?.addEventListener("click", () => closeModal(false));
+appModalCancelBtn?.addEventListener("click", () => closeModal(false));
+appModalConfirmBtn?.addEventListener("click", () => closeModal(true));
+appModalOverlay?.addEventListener("click", (e) => {
+  if (e.target === appModalOverlay) {
+    closeModal(false);
+  }
+});
+appModalCopyBtn?.addEventListener("click", async () => {
+  const txt = appModalDetails?.textContent || appModalMessage?.textContent || "";
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast("Error details copied");
+  } catch {
+    showToast("Unable to copy to clipboard", true);
+  }
+});
 
 // ============================================================================
 // Shell & Navigation Handlers
@@ -110,15 +448,337 @@ function switchView(target: "console" | "settings") {
 navConsoleBtn.addEventListener("click", () => switchView("console"));
 navSettingsBtn.addEventListener("click", () => switchView("settings"));
 
-winCloseBtn?.addEventListener("click", () => window.appAPI.windowControl("close"));
-winMinBtn?.addEventListener("click", () => window.appAPI.windowControl("minimize"));
-winMaxBtn?.addEventListener("click", () => window.appAPI.windowControl("maximize"));
+function sendWindowControl(action: "close" | "minimize" | "maximize") {
+  const w = window as any;
+  if (w.appAPI?.windowControl) {
+    w.appAPI.windowControl(action);
+  }
+}
+
+winCloseBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  sendWindowControl("close");
+});
+winMinBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  sendWindowControl("minimize");
+});
+winMaxBtn?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  sendWindowControl("maximize");
+});
+
 quickReconnectBtn?.addEventListener("click", () => {
   if (socket && socket.readyState !== WebSocket.CLOSED) {
     socket.close();
   }
   connectWs();
 });
+
+// ============================================================================
+// Command Collapse & Output Expand Helpers
+// ============================================================================
+
+function initHideCommandsPreference() {
+  const saved = safeStorageGet(HIDE_COMMANDS_KEY);
+  hideAllCommands = saved === "true";
+  syncGlobalCommandButtonLabel();
+}
+
+function syncGlobalCommandButtonLabel() {
+  if (toggleAllCommandsLabel) {
+    toggleAllCommandsLabel.textContent = hideAllCommands ? "Show all commands" : "Hide all commands";
+  }
+}
+
+function formatCollapsedPreview(code: string): string {
+  const normalized = (code || "").replace(/\s+/g, " ").trim();
+  if (!normalized) return "(empty)";
+  return normalized.length > 72 ? normalized.slice(0, 72) + "..." : normalized;
+}
+
+function setCommandBlockCollapsed(block: HTMLElement, collapsed: boolean) {
+  block.classList.toggle("is-collapsed", collapsed);
+  const bodyEl = block.querySelector(".command-block-body") as HTMLElement | null;
+  if (bodyEl) {
+    bodyEl.hidden = collapsed;
+  }
+  const toggleBtn = block.querySelector(".cmd-toggle-btn") as HTMLButtonElement | null;
+  if (toggleBtn) {
+    toggleBtn.textContent = collapsed ? "Show" : "Hide";
+    toggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+  }
+}
+
+function createCommandBlock(code: string, labelText: string = "Command"): HTMLElement {
+  const block = document.createElement("div");
+  block.className = "command-block";
+
+  block.innerHTML = `
+    <div class="command-block-header">
+      <div class="command-block-header-left">
+        <span class="command-block-label">${escapeHtml(labelText)}</span>
+        <span class="command-collapsed-preview">${escapeHtml(formatCollapsedPreview(code))}</span>
+      </div>
+      <div class="command-block-actions">
+        <button type="button" class="btn btn-sm cmd-toggle-btn" aria-expanded="true">Hide</button>
+        <button type="button" class="btn btn-sm cmd-copy-btn">Copy</button>
+      </div>
+    </div>
+    <div class="command-block-body">
+      <pre class="code-box command-code-full">${escapeHtml(code)}</pre>
+    </div>
+  `;
+
+  const toggleBtn = block.querySelector(".cmd-toggle-btn") as HTMLButtonElement | null;
+  const copyBtn = block.querySelector(".cmd-copy-btn") as HTMLButtonElement | null;
+
+  toggleBtn?.addEventListener("click", () => {
+    const nextCollapsed = !block.classList.contains("is-collapsed");
+    setCommandBlockCollapsed(block, nextCollapsed);
+  });
+
+  copyBtn?.addEventListener("click", async () => {
+    const rawCode = block.querySelector(".command-code-full")?.textContent || "";
+    try {
+      await navigator.clipboard.writeText(rawCode);
+      if (copyBtn) {
+        copyBtn.textContent = "Copied";
+        setTimeout(() => {
+          copyBtn.textContent = "Copy";
+        }, 1400);
+      }
+    } catch {
+      showToast("Unable to copy command", true);
+    }
+  });
+
+  setCommandBlockCollapsed(block, hideAllCommands);
+  return block;
+}
+
+function updateCommandBlockCode(block: HTMLElement, code: string) {
+  const codeEl = block.querySelector(".command-code-full") as HTMLElement | null;
+  const previewEl = block.querySelector(".command-collapsed-preview") as HTMLElement | null;
+  if (codeEl) codeEl.textContent = code;
+  if (previewEl) previewEl.textContent = formatCollapsedPreview(code);
+}
+
+toggleAllCommandsBtn?.addEventListener("click", () => {
+  hideAllCommands = !hideAllCommands;
+  safeStorageSet(HIDE_COMMANDS_KEY, String(hideAllCommands));
+  syncGlobalCommandButtonLabel();
+  const blocks = terminalEl.querySelectorAll(".command-block");
+  blocks.forEach((el) => setCommandBlockCollapsed(el as HTMLElement, hideAllCommands));
+});
+
+function syncOutputExpandVisibility(attemptEl: HTMLElement) {
+  const outPre = attemptEl.querySelector(".step-output-box") as HTMLPreElement | null;
+  const expandBtn = attemptEl.querySelector(".output-expand-btn") as HTMLButtonElement | null;
+  if (!outPre || !expandBtn) return;
+
+  if (outPre.hidden) {
+    expandBtn.hidden = true;
+    return;
+  }
+
+  const isExpanded = outPre.classList.contains("is-expanded");
+  if (isExpanded) {
+    expandBtn.hidden = false;
+    expandBtn.textContent = "Show less";
+    return;
+  }
+
+  const overflows = outPre.scrollHeight > outPre.clientHeight + 4;
+  expandBtn.hidden = !overflows;
+  expandBtn.textContent = "Show more";
+}
+
+initHideCommandsPreference();
+
+// ============================================================================
+// Sticky Working Indicator
+// ============================================================================
+
+function setWorkingState(text: string | null) {
+  if (!workingIndicator || !workingIndicatorText) return;
+  if (!text) {
+    workingIndicator.hidden = true;
+    workingIndicatorText.textContent = "";
+    return;
+  }
+  workingIndicatorText.textContent = text;
+  workingIndicator.hidden = false;
+}
+
+// ============================================================================
+// Right-Side Progress Drawer
+// ============================================================================
+
+function applyProgressDrawerCollapsed(collapsed: boolean) {
+  if (!progressDrawer) return;
+  progressDrawer.classList.toggle("is-collapsed", collapsed);
+  if (progressDrawerToggleBtn) {
+    progressDrawerToggleBtn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    progressDrawerToggleBtn.title = collapsed ? "Expand progress drawer" : "Collapse progress drawer";
+  }
+}
+
+function initProgressDrawer() {
+  const saved = safeStorageGet(PROGRESS_COLLAPSED_KEY);
+  const initialCollapsed = saved !== null ? saved === "true" : window.innerWidth < 1050;
+  applyProgressDrawerCollapsed(initialCollapsed);
+}
+
+progressDrawerToggleBtn?.addEventListener("click", () => {
+  if (!progressDrawer) return;
+  const nextCollapsed = !progressDrawer.classList.contains("is-collapsed");
+  applyProgressDrawerCollapsed(nextCollapsed);
+  safeStorageSet(PROGRESS_COLLAPSED_KEY, String(nextCollapsed));
+});
+
+function renderStepStatusIcon(status: StepProgressStatus): string {
+  switch (status) {
+    case "running":
+    case "retrying":
+      return `<svg class="spinner-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>`;
+    case "waiting":
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><line x1="10" y1="9" x2="10" y2="15"></line><line x1="14" y1="9" x2="14" y2="15"></line></svg>`;
+    case "done":
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"></circle><polyline points="8.5 12.5 11 15 15.5 9.5"></polyline></svg>`;
+    case "failed":
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>`;
+    case "rejected":
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><line x1="5.6" y1="18.4" x2="18.4" y2="5.6"></line></svg>`;
+    case "pending":
+    default:
+      return `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"></circle></svg>`;
+  }
+}
+
+function getStepStatusLabel(item: ProgressStepItem): string {
+  switch (item.status) {
+    case "running":
+      return "Running";
+    case "waiting":
+      return "Waiting for approval";
+    case "done":
+      return "Done";
+    case "failed":
+      return "Failed";
+    case "rejected":
+      return "Rejected";
+    case "retrying":
+      return `Fixing, attempt ${item.attempt}`;
+    case "pending":
+    default:
+      return "Pending";
+  }
+}
+
+function renderProgressDrawer() {
+  if (!progressStepsList || !progressEmptyState || !progressSummaryText || !progressFill) return;
+
+  const total = progressSteps.length;
+  const doneCount = progressSteps.filter((s) => s.status === "done").length;
+
+  progressSummaryText.textContent = `${doneCount} of ${total} steps done`;
+  const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+  progressFill.style.width = `${pct}%`;
+
+  if (total === 0) {
+    progressEmptyState.hidden = false;
+    progressStepsList.hidden = true;
+    progressStepsList.innerHTML = "";
+    return;
+  }
+
+  progressEmptyState.hidden = true;
+  progressStepsList.hidden = false;
+  progressStepsList.innerHTML = "";
+
+  progressSteps.forEach((step) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    const isCurrent =
+      step.status === "running" || step.status === "waiting" || step.status === "retrying";
+    row.className = `progress-step-row status-${step.status}${isCurrent ? " is-current" : ""}`;
+    row.title = step.description;
+    row.dataset.stepId = step.stepId;
+
+    row.innerHTML = `
+      <span class="progress-step-icon">${renderStepStatusIcon(step.status)}</span>
+      <span class="progress-step-text">
+        <span class="progress-step-top">
+          <span class="progress-step-num">Step ${step.index}</span>
+          <span class="progress-step-sub">${escapeHtml(getStepStatusLabel(step))}</span>
+        </span>
+        <span class="progress-step-desc">${escapeHtml(step.description || step.stepId)}</span>
+      </span>
+    `;
+
+    row.addEventListener("click", () => {
+      const reqId = progressRequestId || currentRequestId || "";
+      const panel =
+        stepPanels.get(reqId)?.get(step.stepId) ||
+        (terminalEl.querySelector(`.step-panel[data-step-id="${step.stepId}"]`) as HTMLElement | null);
+      if (panel) {
+        panel.scrollIntoView({ behavior: "smooth", block: "center" });
+        panel.classList.add("is-highlighted");
+        setTimeout(() => {
+          panel.classList.remove("is-highlighted");
+        }, 1500);
+      }
+    });
+
+    progressStepsList.appendChild(row);
+  });
+}
+
+function resetProgressDrawer() {
+  progressSteps = [];
+  progressRequestId = null;
+  renderProgressDrawer();
+}
+
+function ensureProgressStep(stepId: string, description?: string): ProgressStepItem {
+  let item = progressSteps.find((s) => s.stepId === stepId);
+  if (!item) {
+    item = {
+      stepId,
+      index: progressSteps.length + 1,
+      description: description || stepId,
+      status: "pending",
+      attempt: 1,
+    };
+    progressSteps.push(item);
+  } else if (description && item.description === stepId) {
+    item.description = description;
+  }
+  return item;
+}
+
+function updateProgressStep(
+  stepId: string,
+  status: StepProgressStatus,
+  attempt?: number,
+  description?: string
+) {
+  const item = ensureProgressStep(stepId, description);
+  item.status = status;
+  if (typeof attempt === "number" && attempt >= 1) {
+    item.attempt = attempt;
+  }
+  renderProgressDrawer();
+}
+
+function getStepDisplayNumber(stepId: string): number | null {
+  const found = progressSteps.find((s) => s.stepId === stepId);
+  return found ? found.index : null;
+}
+
+initProgressDrawer();
+renderProgressDrawer();
 
 // ============================================================================
 // Terminal & Execution Helpers
@@ -170,7 +830,7 @@ function appendUserBubble(text: string) {
   bubble.appendChild(header);
   bubble.appendChild(content);
   terminalEl.appendChild(bubble);
-  terminalEl.scrollTop = terminalEl.scrollHeight;
+  smartScrollToBottom();
 }
 
 function appendFailoverNotice(data: {
@@ -195,74 +855,178 @@ function appendFailoverNotice(data: {
     </div>
   `;
   terminalEl.appendChild(notice);
-  terminalEl.scrollTop = terminalEl.scrollHeight;
+  smartScrollToBottom();
 }
 
 function appendErrorBanner(message: string, details?: string) {
+  const combined = [message, details].filter(Boolean).join("\n");
+  const info = classifyError(combined, message);
+
   const banner = document.createElement("div");
   banner.className = "error-banner";
   banner.innerHTML = `
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink: 0; margin-top: 2px;">
-      <circle cx="12" cy="12" r="10"></circle>
-      <line x1="15" y1="9" x2="9" y2="15"></line>
-      <line x1="9" y1="9" x2="15" y2="15"></line>
-    </svg>
-    <div style="flex: 1;">
-      <div style="font-weight: 500;">${escapeHtml(message)}</div>
-      ${details ? `<div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); margin-top: 4px;">${escapeHtml(details)}</div>` : ""}
+    <div class="error-banner-top">
+      <div class="error-banner-head">
+        <svg class="error-banner-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="15" y1="9" x2="9" y2="15"></line>
+          <line x1="9" y1="9" x2="15" y2="15"></line>
+        </svg>
+        <div>
+          <div class="error-banner-title">${escapeHtml(info.title)}</div>
+          <div class="error-banner-msg">${escapeHtml(info.guidance)}</div>
+        </div>
+      </div>
+      <span class="badge badge-error">${escapeHtml(info.badge)}</span>
     </div>
+    ${details ? `<pre class="error-banner-details">${escapeHtml(details)}</pre>` : ""}
   `;
   terminalEl.appendChild(banner);
-  terminalEl.scrollTop = terminalEl.scrollHeight;
+  smartScrollToBottom();
 }
 
-function makeSpinner(text: string): HTMLElement {
-  const wrap = document.createElement("div");
-  wrap.className = "badge";
-  wrap.style.alignSelf = "center";
-  wrap.style.margin = "8px auto";
-  wrap.innerHTML = `
-    <svg class="spinner-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
-      <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
-    </svg>
-    <span>${escapeHtml(text)}</span>
-  `;
-  return wrap;
-}
-
-function getOrCreateStepPanel(requestId: string, stepId: string, description?: string): HTMLElement {
-  if (!stepPanels.has(requestId)) {
-    stepPanels.set(requestId, new Map<string, HTMLElement>());
+function getOrCreateStepPanel(requestId: string | null, stepId: string, description?: string): HTMLElement {
+  const reqKey = requestId || currentRequestId || "default";
+  if (!stepPanels.has(reqKey)) {
+    stepPanels.set(reqKey, new Map<string, HTMLElement>());
   }
-  const requestPanels = stepPanels.get(requestId)!;
+  const requestPanels = stepPanels.get(reqKey)!;
   if (requestPanels.has(stepId)) {
-    return requestPanels.get(stepId)!;
+    const existing = requestPanels.get(stepId)!;
+    if (description) {
+      const descEl = existing.querySelector(".step-desc-text") as HTMLElement | null;
+      if (descEl && !descEl.textContent) {
+        descEl.textContent = description;
+      }
+    }
+    return existing;
   }
 
   const panel = document.createElement("div");
   panel.className = "step-panel";
-  panel.dataset.requestId = requestId;
+  panel.dataset.requestId = reqKey;
   panel.dataset.stepId = stepId;
+  panel.dataset.activeAttempt = "1";
+
+  const stepNum = getStepDisplayNumber(stepId);
+  const badgeText = stepNum ? `Step ${stepNum}` : stepId;
 
   panel.innerHTML = `
     <div class="step-panel-header">
       <div class="step-title-wrap">
-        <span class="badge badge-active">${escapeHtml(stepId)}</span>
-        <span>${escapeHtml(description || "")}</span>
+        <span class="badge badge-active">${escapeHtml(badgeText)}</span>
+        <span class="step-desc-text" title="${escapeHtml(description || "")}">${escapeHtml(description || "")}</span>
       </div>
       <div class="step-status-tag badge">Running</div>
     </div>
     <div class="step-panel-body">
-      <div class="step-reasoning" style="display: none;"></div>
-      <div class="code-box" style="display: none;"></div>
-      <pre class="step-output-box" style="display: none;"></pre>
+      <div class="step-attempts-list"></div>
     </div>
   `;
 
   terminalEl.appendChild(panel);
-  terminalEl.scrollTop = terminalEl.scrollHeight;
+  smartScrollToBottom();
   requestPanels.set(stepId, panel);
+  getOrCreateAttempt(panel, 1);
   return panel;
+}
+
+function getOrCreateAttempt(panel: HTMLElement, attemptNumber: number): HTMLElement {
+  const list = panel.querySelector(".step-attempts-list") as HTMLElement;
+  let attemptEl = list.querySelector(`.step-attempt[data-attempt="${attemptNumber}"]`) as HTMLElement | null;
+  if (attemptEl) {
+    return attemptEl;
+  }
+
+  attemptEl = document.createElement("div");
+  attemptEl.className = "step-attempt";
+  attemptEl.dataset.attempt = String(attemptNumber);
+
+  const labelText = attemptNumber === 1 ? "Attempt 1" : `Attempt ${attemptNumber} (fixed command)`;
+
+  attemptEl.innerHTML = `
+    <div class="attempt-header" ${attemptNumber === 1 ? "hidden" : ""}>
+      <div class="attempt-header-left">
+        <span class="attempt-label">${escapeHtml(labelText)}</span>
+        <span class="badge attempt-status-badge" hidden></span>
+      </div>
+      <button type="button" class="btn btn-sm attempt-toggle-btn">Hide</button>
+    </div>
+    <div class="attempt-body">
+      <div class="step-reasoning" hidden></div>
+      <div class="attempt-command-slot"></div>
+      <div class="output-wrap">
+        <pre class="step-output-box" hidden></pre>
+        <button type="button" class="btn btn-sm output-expand-btn" hidden>Show more</button>
+      </div>
+    </div>
+  `;
+
+  const toggleBtn = attemptEl.querySelector(".attempt-toggle-btn") as HTMLButtonElement | null;
+  toggleBtn?.addEventListener("click", () => {
+    if (!attemptEl) return;
+    const collapsed = !attemptEl.classList.contains("is-collapsed");
+    attemptEl.classList.toggle("is-collapsed", collapsed);
+    if (toggleBtn) toggleBtn.textContent = collapsed ? "Show" : "Hide";
+  });
+
+  const expandBtn = attemptEl.querySelector(".output-expand-btn") as HTMLButtonElement | null;
+  expandBtn?.addEventListener("click", () => {
+    if (!attemptEl) return;
+    const outPre = attemptEl.querySelector(".step-output-box") as HTMLPreElement | null;
+    if (!outPre) return;
+    const nextExpanded = !outPre.classList.contains("is-expanded");
+    outPre.classList.toggle("is-expanded", nextExpanded);
+    syncOutputExpandVisibility(attemptEl);
+  });
+
+  list.appendChild(attemptEl);
+  return attemptEl;
+}
+
+function getActiveAttempt(panel: HTMLElement): HTMLElement {
+  const num = parseInt(panel.dataset.activeAttempt || "1", 10) || 1;
+  return getOrCreateAttempt(panel, num);
+}
+
+function collapsePreviousAttempts(panel: HTMLElement, activeAttemptNum: number) {
+  const attempts = panel.querySelectorAll(".step-attempt");
+  attempts.forEach((el) => {
+    const attemptEl = el as HTMLElement;
+    const num = parseInt(attemptEl.dataset.attempt || "1", 10) || 1;
+    if (num < activeAttemptNum) {
+      const header = attemptEl.querySelector(".attempt-header") as HTMLElement | null;
+      const badge = attemptEl.querySelector(".attempt-status-badge") as HTMLElement | null;
+      const toggleBtn = attemptEl.querySelector(".attempt-toggle-btn") as HTMLButtonElement | null;
+      if (header) header.hidden = false;
+      if (badge && !badge.textContent) {
+        badge.textContent = "Failed";
+        badge.className = "badge badge-error attempt-status-badge";
+        badge.hidden = false;
+      }
+      attemptEl.classList.add("is-collapsed");
+      if (toggleBtn) toggleBtn.textContent = "Show";
+    }
+  });
+}
+
+function setAttemptCommand(attemptEl: HTMLElement, code: string) {
+  const slot = attemptEl.querySelector(".attempt-command-slot") as HTMLElement | null;
+  if (!slot) return;
+  const existing = slot.querySelector(".command-block") as HTMLElement | null;
+  if (existing) {
+    updateCommandBlockCode(existing, code);
+  } else {
+    slot.appendChild(createCommandBlock(code, "Command"));
+  }
+}
+
+function setAttemptOutput(attemptEl: HTMLElement, text: string) {
+  const outBox = attemptEl.querySelector(".step-output-box") as HTMLPreElement | null;
+  if (!outBox) return;
+  outBox.hidden = false;
+  outBox.textContent = text;
+  requestAnimationFrame(() => syncOutputExpandVisibility(attemptEl));
 }
 
 async function runLocalCommand(cmd: string): Promise<string> {
@@ -313,8 +1077,7 @@ function tryParseJSON(s: string): any | null {
 }
 
 // ============================================================================
-// Approval Mode Card (Correction C)
-// One approval card per step. Approve, Reject, Approve all.
+// Single-Card Approval Flow (Attached inline inside .step-panel)
 // ============================================================================
 
 function renderApprovalCard(
@@ -326,88 +1089,69 @@ function renderApprovalCard(
   const reqId = requestId || currentRequestId || "";
   const sId = stepId || "";
 
-  console.log(`[Cogniterm Debug] 1. Creating approval card: reqId="${reqId}", stepId="${sId}", code="${code}"`);
+  const panel = getOrCreateStepPanel(reqId, sId, stepDescription);
+  const attemptEl = getActiveAttempt(panel);
 
-  const card = document.createElement("div");
-  card.className = "approval-card state-pending";
-  card.dataset.requestId = reqId;
-  card.dataset.stepId = sId;
-  card.dataset.code = code;
+  setAttemptCommand(attemptEl, code);
 
-  card.innerHTML = `
-    <div class="approval-header">
-      <div class="approval-title-wrap">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-        </svg>
-        <div>
-          <div class="approval-title">Approval Required: ${escapeHtml(sId)}</div>
-          <div class="approval-desc">${escapeHtml(stepDescription || "The agent wants to execute this command")}</div>
-        </div>
-      </div>
-      <span class="badge card-badge">Pending</span>
+  const tag = panel.querySelector(".step-status-tag") as HTMLElement | null;
+  if (tag) {
+    tag.textContent = "Waiting for approval";
+    tag.className = "step-status-tag badge badge-active";
+  }
+
+  updateProgressStep(sId, "waiting");
+  setWorkingState("Waiting for your approval");
+
+  const panelBody = panel.querySelector(".step-panel-body") as HTMLElement;
+  panelBody.querySelector(".step-approval-footer")?.remove();
+
+  const footer = document.createElement("div");
+  footer.className = "step-approval-footer";
+  footer.innerHTML = `
+    <div class="step-approval-prompt">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+      </svg>
+      <span>${escapeHtml(stepDescription || "Review command before executing")}</span>
     </div>
-
-    <div class="approval-code-wrap">
-      <div class="code-box">${escapeHtml(code)}</div>
-      <pre class="step-output-box approval-output" style="display: none;"></pre>
-    </div>
-
-    <div class="approval-actions">
+    <div class="step-approval-actions">
       <button type="button" class="btn btn-sm btn-reject">Reject</button>
-      <button type="button" class="btn btn-sm btn-approve-all" title="Auto-run remaining steps in this session">Approve all</button>
+      <button type="button" class="btn btn-sm btn-approve-all" title="Auto-run remaining steps in this session">Approve all remaining</button>
       <button type="button" class="btn btn-primary btn-sm btn-approve">Approve</button>
     </div>
   `;
 
-  terminalEl.appendChild(card);
-  terminalEl.scrollTop = terminalEl.scrollHeight;
+  panelBody.appendChild(footer);
+  smartScrollToBottom();
 
-  const btnApprove = card.querySelector(".btn-approve") as HTMLButtonElement | null;
-  const btnReject = card.querySelector(".btn-reject") as HTMLButtonElement | null;
-  const btnApproveAll = card.querySelector(".btn-approve-all") as HTMLButtonElement | null;
-  const cardBadge = card.querySelector(".card-badge") as HTMLElement | null;
-  const actionsDiv = card.querySelector(".approval-actions") as HTMLElement | null;
-  const outPre = card.querySelector(".approval-output") as HTMLPreElement | null;
+  const btnApprove = footer.querySelector(".btn-approve") as HTMLButtonElement | null;
+  const btnReject = footer.querySelector(".btn-reject") as HTMLButtonElement | null;
+  const btnApproveAll = footer.querySelector(".btn-approve-all") as HTMLButtonElement | null;
 
-  console.log("[Cogniterm Debug] 1b. Buttons attached check:", {
-    btnApprove: !!btnApprove,
-    btnReject: !!btnReject,
-    btnApproveAll: !!btnApproveAll,
-  });
-
-  const executeApproval = async (isApproveAll: boolean = false) => {
-    console.log(`[Cogniterm Debug] 2. Approve clicked! isApproveAll=${isApproveAll}, reqId=${reqId}, stepId=${sId}`);
+  const executeApproval = async () => {
     try {
-      if (cardBadge) {
-        cardBadge.textContent = "Running";
-        cardBadge.className = "badge badge-active";
+      footer.remove();
+      if (tag) {
+        tag.textContent = "Running";
+        tag.className = "step-status-tag badge badge-active";
       }
-      card.className = "approval-card state-running";
-      if (actionsDiv) {
-        actionsDiv.style.display = "none";
-      }
-      if (outPre) {
-        outPre.style.display = "block";
-        outPre.textContent = "Executing command in terminal...";
-      }
+
+      const stepNum = getStepDisplayNumber(sId);
+      const attemptNum = parseInt(panel.dataset.activeAttempt || "1", 10) || 1;
+      updateProgressStep(sId, attemptNum > 1 ? "retrying" : "running", attemptNum);
+      setWorkingState(stepNum ? `Step ${stepNum}: running command...` : "Running command...");
+
+      setAttemptOutput(attemptEl, "Running command in shell...");
+      smartScrollToBottom();
 
       currentExecutingStepId = sId;
-      console.log(`[Cogniterm Debug] 3a. Calling runLocalCommand with cmd: "${code}"`);
       const rawOutput = await runLocalCommand(code);
-      console.log(`[Cogniterm Debug] 3b. runLocalCommand finished! Length: ${rawOutput.length}, output: "${rawOutput.slice(0, 100)}"`);
-
       const cleaned = cleanCommandOutput(rawOutput);
       const success = !rawOutput.includes("[ERROR: Command timed out");
 
-      if (outPre) {
-        outPre.textContent = cleaned || "(No output)";
-      }
-      card.className = "approval-card state-finished";
-      if (cardBadge) {
-        cardBadge.textContent = success ? "Finished" : "Failed";
-        cardBadge.className = success ? "badge badge-primary" : "badge";
-      }
+      setAttemptOutput(attemptEl, cleaned || "(No output)");
+      smartScrollToBottom();
 
       const payload = {
         type: "EXECUTE_CODE_RESULT",
@@ -418,85 +1162,72 @@ function renderApprovalCard(
         step_id: sId,
       };
 
-      console.log(`[Cogniterm Debug] 4. socket.readyState=${socket?.readyState} (OPEN is ${WebSocket.OPEN}). Sending EXECUTE_CODE_RESULT:`, JSON.stringify(payload));
-
       if (!socket || socket.readyState !== WebSocket.OPEN) {
-        console.error("[Cogniterm Debug] ERROR: WebSocket is NOT open! ReadyState:", socket?.readyState);
         appendErrorBanner("Cannot send command result: WebSocket is disconnected.");
+        setWorkingState(null);
         return;
       }
 
       socket.send(JSON.stringify(payload));
-      console.log("[Cogniterm Debug] 4b. Successfully sent EXECUTE_CODE_RESULT over WebSocket!");
     } catch (err: any) {
-      console.error("[Cogniterm Debug] Error in executeApproval:", err);
       const errStr = err?.message || String(err);
-      if (outPre) {
-        outPre.textContent = "Error: " + errStr;
+      setAttemptOutput(attemptEl, "Error: " + errStr);
+      if (tag) {
+        tag.textContent = "Failed";
+        tag.className = "step-status-tag badge badge-error";
       }
-      card.className = "approval-card state-finished";
-      if (cardBadge) {
-        cardBadge.textContent = "Error";
-      }
-
-      const failPayload = {
-        type: "EXECUTE_CODE_RESULT",
-        code,
-        output: errStr,
-        success: false,
-        request_id: reqId,
-        step_id: sId,
-      };
-      console.log("[Cogniterm Debug] Sending failure EXECUTE_CODE_RESULT over socket:", JSON.stringify(failPayload));
-      socket?.send(JSON.stringify(failPayload));
+      updateProgressStep(sId, "failed");
+      socket?.send(
+        JSON.stringify({
+          type: "EXECUTE_CODE_RESULT",
+          code,
+          output: errStr,
+          success: false,
+          request_id: reqId,
+          step_id: sId,
+        })
+      );
     } finally {
       currentExecutingStepId = null;
     }
   };
 
   btnApprove?.addEventListener("click", () => {
-    executeApproval(false);
+    void executeApproval();
   });
 
   btnApproveAll?.addEventListener("click", () => {
     sessionAutoApprove = true;
     updateModeBadge();
-    executeApproval(true);
+    void executeApproval();
   });
 
   btnReject?.addEventListener("click", () => {
-    console.log(`[Cogniterm Debug] 2-Reject. Reject clicked! reqId=${reqId}, stepId=${sId}`);
-    try {
-      card.className = "approval-card state-rejected";
-      if (cardBadge) {
-        cardBadge.textContent = "Rejected";
-        cardBadge.className = "badge";
-      }
-      if (actionsDiv) {
-        actionsDiv.style.display = "none";
-      }
+    footer.remove();
+    if (tag) {
+      tag.textContent = "Rejected";
+      tag.className = "step-status-tag badge";
+    }
+    setAttemptOutput(attemptEl, "[Command rejected by user]");
+    updateProgressStep(sId, "rejected");
+    const stepNum = getStepDisplayNumber(sId);
+    setWorkingState(stepNum ? `Step ${stepNum} rejected — waiting for agent...` : "Command rejected...");
 
-      const rejectPayload = {
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      appendErrorBanner("Cannot send rejection: WebSocket is disconnected.");
+      setWorkingState(null);
+      return;
+    }
+
+    socket.send(
+      JSON.stringify({
         type: "COMMAND_REJECTED",
         output: "[Command rejected by user]",
         success: false,
         request_id: reqId,
         step_id: sId,
-      };
-
-      console.log(`[Cogniterm Debug] 4-Reject. socket.readyState=${socket?.readyState}. Sending COMMAND_REJECTED:`, JSON.stringify(rejectPayload));
-
-      if (!socket || socket.readyState !== WebSocket.OPEN) {
-        console.error("[Cogniterm Debug] ERROR: WebSocket is NOT open! ReadyState:", socket?.readyState);
-        appendErrorBanner("Cannot send rejection: WebSocket is disconnected.");
-        return;
-      }
-
-      socket.send(JSON.stringify(rejectPayload));
-      console.log("[Cogniterm Debug] 4b-Reject. Successfully sent COMMAND_REJECTED over WebSocket!");
-    } catch (err) {
-      console.error("[Cogniterm Debug] Error in reject click handler:", err);
-    }
+      })
+    );
   });
 }
 
@@ -514,7 +1245,6 @@ function connectWs() {
     sidebarStatusDot.className = "status-dot connected";
     sidebarStatusLabel.textContent = "Connected";
 
-    // Query pwd on launch
     try {
       const out = await runLocalCommand("pwd");
       const lines = out.split("\n");
@@ -534,18 +1264,16 @@ function connectWs() {
   socket.onmessage = async (ev: MessageEvent) => {
     const raw = typeof ev.data === "string" ? ev.data : String(ev.data);
 
-    // Legacy sentinel check: __END__
     const endProbe = tryParseJSON(raw);
     if (endProbe && endProbe.__END__ === "__END__") {
       lockSend(false);
       currentExecutingStepId = null;
+      setWorkingState(null);
       return;
     }
 
     const msg = tryParseJSON(raw);
-    if (!msg) {
-      return;
-    }
+    if (!msg) return;
 
     const type = msg.type ?? "UNKNOWN";
     const stepId = msg.step_id ?? null;
@@ -558,8 +1286,10 @@ function connectWs() {
 
     switch (type) {
       case "REQUEST_START":
-        sessionAutoApprove = false; // Reset session override per request
+        sessionAutoApprove = false;
         updateModeBadge();
+        resetProgressDrawer();
+        setWorkingState("Planning...");
         break;
 
       case "ACTIVE_PROVIDER":
@@ -573,58 +1303,66 @@ function connectWs() {
       case "NO_KEYS_ERROR":
         appendErrorBanner(data.message || "All API keys failed", JSON.stringify(data.details || ""));
         lockSend(false);
+        setWorkingState(null);
         break;
 
       case "PLAN_START":
-        planningSpinnerEl = makeSpinner("Analyzing request and building plan...");
-        terminalEl.appendChild(planningSpinnerEl);
-        terminalEl.scrollTop = terminalEl.scrollHeight;
+        setWorkingState("Planning...");
         break;
 
-      case "PLAN_STEPS":
-        if (planningSpinnerEl) {
-          planningSpinnerEl.remove();
-          planningSpinnerEl = null;
-        }
+      case "PLAN_STEPS": {
+        const rawSteps = (data.steps ?? []) as Array<{ step_id?: string; id?: string; description?: string }>;
+        progressRequestId = requestId || currentRequestId;
+        progressSteps = rawSteps.map((s, idx) => ({
+          stepId: String(s.step_id || s.id || `step_${idx + 1}`),
+          index: idx + 1,
+          description: s.description || String(s.step_id || s.id || `Step ${idx + 1}`),
+          status: "pending",
+          attempt: 1,
+        }));
+        renderProgressDrawer();
+
         const planCard = document.createElement("div");
-        planCard.className = "plan-summary-card";
-        const steps = (data.steps ?? []) as Array<{ step_id: string; description: string }>;
+        planCard.className = "plan-compact-card";
         planCard.innerHTML = `
-          <div class="plan-card-header">
+          <div class="plan-compact-left">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="8" y1="6" x2="21" y2="6"></line>
+              <line x1="8" y1="12" x2="21" y2="12"></line>
+              <line x1="8" y1="18" x2="21" y2="18"></line>
+              <line x1="3" y1="6" x2="3.01" y2="6"></line>
+              <line x1="3" y1="12" x2="3.01" y2="12"></line>
+              <line x1="3" y1="18" x2="3.01" y2="18"></line>
+            </svg>
             <span>Execution Plan</span>
-            <span>${steps.length} Operations</span>
           </div>
-          <div class="plan-steps-list">
-            ${steps.map((s, idx) => `
-              <div class="plan-step-row" id="planStep-${s.step_id}">
-                <div><span style="font-family: var(--font-mono); margin-right: 6px; color: var(--text-dim);">${idx + 1}.</span> <strong>${escapeHtml(s.step_id)}</strong>: ${escapeHtml(s.description)}</div>
-                <span class="badge" id="planStepBadge-${s.step_id}">Pending</span>
-              </div>
-            `).join("")}
-          </div>
+          <span class="badge">${rawSteps.length} ${rawSteps.length === 1 ? "step" : "steps"}</span>
         `;
         terminalEl.appendChild(planCard);
-        terminalEl.scrollTop = terminalEl.scrollHeight;
+        smartScrollToBottom();
+        setWorkingState(rawSteps.length ? "Starting Step 1..." : "Executing...");
         break;
+      }
 
       case "STEP_START":
         if (stepId) {
+          ensureProgressStep(stepId, data.description);
           getOrCreateStepPanel(requestId, stepId, data.description);
-          const planRowBadge = document.getElementById(`planStepBadge-${stepId}`);
-          if (planRowBadge) {
-            planRowBadge.textContent = "Running";
-            planRowBadge.className = "badge badge-active";
-          }
+          updateProgressStep(stepId, "running", 1, data.description);
+          const stepNum = getStepDisplayNumber(stepId);
+          setWorkingState(stepNum ? `Step ${stepNum}: writing command...` : "Writing command...");
         }
         break;
 
       case "STEP_REASONING":
         if (stepId) {
           const panel = getOrCreateStepPanel(requestId, stepId);
-          const rEl = panel.querySelector(".step-reasoning") as HTMLElement;
-          if (rEl) {
-            rEl.style.display = "block";
-            rEl.textContent = data.reasoning || "";
+          const attemptEl = getActiveAttempt(panel);
+          const rEl = attemptEl.querySelector(".step-reasoning") as HTMLElement | null;
+          if (rEl && data.reasoning) {
+            rEl.hidden = false;
+            rEl.textContent = data.reasoning;
+            smartScrollToBottom();
           }
         }
         break;
@@ -632,107 +1370,173 @@ function connectWs() {
       case "STEP_CODE":
         if (stepId) {
           const panel = getOrCreateStepPanel(requestId, stepId);
-          const cEl = panel.querySelector(".code-box") as HTMLElement;
-          if (cEl) {
-            cEl.style.display = "block";
-            cEl.textContent = data.code || "";
+          const attemptEl = getActiveAttempt(panel);
+          setAttemptCommand(attemptEl, data.code || "");
+          smartScrollToBottom();
+        }
+        break;
+
+      case "DEBUG_START":
+        if (stepId) {
+          const panel = getOrCreateStepPanel(requestId, stepId);
+          const prevNum = parseInt(panel.dataset.activeAttempt || "1", 10) || 1;
+          const nextNum = typeof data.attempt === "number" && data.attempt > prevNum ? data.attempt : prevNum + 1;
+          panel.dataset.activeAttempt = String(nextNum);
+          collapsePreviousAttempts(panel, nextNum);
+          getOrCreateAttempt(panel, nextNum);
+
+          const tag = panel.querySelector(".step-status-tag") as HTMLElement | null;
+          if (tag) {
+            tag.textContent = `Fixing (attempt ${nextNum})`;
+            tag.className = "step-status-tag badge badge-active";
           }
+
+          updateProgressStep(stepId, "retrying", nextNum);
+          const stepNum = getStepDisplayNumber(stepId);
+          setWorkingState(
+            stepNum ? `Step ${stepNum}: fixing, attempt ${nextNum}...` : `Fixing, attempt ${nextNum}...`
+          );
+          smartScrollToBottom();
+        }
+        break;
+
+      case "DEBUG_REASONING":
+        if (stepId) {
+          const panel = getOrCreateStepPanel(requestId, stepId);
+          const attemptEl = getActiveAttempt(panel);
+          const rEl = attemptEl.querySelector(".step-reasoning") as HTMLElement | null;
+          const text = data.reasoning || data.explanation || "";
+          if (rEl && text) {
+            rEl.hidden = false;
+            rEl.textContent = text;
+            smartScrollToBottom();
+          }
+        }
+        break;
+
+      case "DEBUG_CODE":
+        if (stepId) {
+          const panel = getOrCreateStepPanel(requestId, stepId);
+          const attemptEl = getActiveAttempt(panel);
+          setAttemptCommand(attemptEl, data.code || "");
+          smartScrollToBottom();
         }
         break;
 
       case "STEP_EXECUTION_REQUEST":
         if (stepId) {
           const code = (data.code ?? "").toString();
-          console.log(`[Cogniterm Debug] Received STEP_EXECUTION_REQUEST for step ${stepId}:`, {
-            autoApprove,
-            sessionAutoApprove,
-            code
-          });
-          // Check approval mode
           if (autoApprove || sessionAutoApprove) {
-            // Auto-run execution path
             currentExecutingStepId = stepId;
             const panel = getOrCreateStepPanel(requestId, stepId);
-            const outBox = panel.querySelector(".step-output-box") as HTMLElement;
-            if (outBox) {
-              outBox.style.display = "block";
-              outBox.textContent = "Running command in shell...";
-            }
+            const attemptEl = getActiveAttempt(panel);
+            setAttemptCommand(attemptEl, code);
+
+            const attemptNum = parseInt(panel.dataset.activeAttempt || "1", 10) || 1;
+            updateProgressStep(stepId, attemptNum > 1 ? "retrying" : "running", attemptNum);
+            const stepNum = getStepDisplayNumber(stepId);
+            setWorkingState(stepNum ? `Step ${stepNum}: running command...` : "Running command...");
+
+            setAttemptOutput(attemptEl, "Running command in shell...");
+            smartScrollToBottom();
 
             try {
-              console.log("[Cogniterm Debug] Auto-run: calling runLocalCommand");
               const rawOut = await runLocalCommand(code);
-              console.log(`[Cogniterm Debug] Auto-run: finished runLocalCommand: "${rawOut.slice(0, 100)}"`);
               const cleaned = cleanCommandOutput(rawOut);
               const success = !rawOut.includes("[ERROR: Command timed out");
 
-              if (outBox) {
-                outBox.textContent = cleaned || "(No output)";
-              }
+              setAttemptOutput(attemptEl, cleaned || "(No output)");
+              smartScrollToBottom();
 
-              const payload = {
-                type: "EXECUTE_CODE_RESULT",
-                code,
-                output: cleaned,
-                success,
-                request_id: requestId,
-                step_id: stepId,
-              };
-              console.log("[Cogniterm Debug] Auto-run: sending EXECUTE_CODE_RESULT:", JSON.stringify(payload));
-              socket?.send(JSON.stringify(payload));
+              socket?.send(
+                JSON.stringify({
+                  type: "EXECUTE_CODE_RESULT",
+                  code,
+                  output: cleaned,
+                  success,
+                  request_id: requestId,
+                  step_id: stepId,
+                })
+              );
             } catch (err: any) {
               const errStr = err?.message || String(err);
-              if (outBox) {
-                outBox.textContent = "Execution Error: " + errStr;
-              }
-              socket?.send(JSON.stringify({
-                type: "EXECUTE_CODE_RESULT",
-                code,
-                output: errStr,
-                success: false,
-                request_id: requestId,
-                step_id: stepId,
-              }));
+              setAttemptOutput(attemptEl, "Execution Error: " + errStr);
+              socket?.send(
+                JSON.stringify({
+                  type: "EXECUTE_CODE_RESULT",
+                  code,
+                  output: errStr,
+                  success: false,
+                  request_id: requestId,
+                  step_id: stepId,
+                })
+              );
             } finally {
               currentExecutingStepId = null;
             }
           } else {
-            // Approval Mode path: Render interactive card
-            console.log(`[Cogniterm Debug] Calling renderApprovalCard for step ${stepId}`);
             renderApprovalCard(requestId, stepId, code, data.instructions || "");
           }
         }
         break;
 
+      case "DEBUG_SUCCESS":
       case "STEP_SUCCESS":
+        if (stepId) {
+          const panel = stepPanels.get(requestId || currentRequestId || "default")?.get(stepId);
+          if (panel) {
+            const tag = panel.querySelector(".step-status-tag") as HTMLElement | null;
+            if (tag) {
+              tag.textContent = "Success";
+              tag.className = "step-status-tag badge badge-primary";
+            }
+            const attemptEl = getActiveAttempt(panel);
+            const attemptBadge = attemptEl.querySelector(".attempt-status-badge") as HTMLElement | null;
+            if (attemptBadge) {
+              attemptBadge.textContent = "Done";
+              attemptBadge.className = "badge badge-primary attempt-status-badge";
+              attemptBadge.hidden = false;
+            }
+          }
+          updateProgressStep(stepId, "done");
+        }
+        break;
+
+      case "DEBUG_FAIL":
+        if (stepId) {
+          const panel = stepPanels.get(requestId || currentRequestId || "default")?.get(stepId);
+          if (panel) {
+            const attemptEl = getActiveAttempt(panel);
+            const attemptBadge = attemptEl.querySelector(".attempt-status-badge") as HTMLElement | null;
+            if (attemptBadge) {
+              attemptBadge.textContent = "Failed";
+              attemptBadge.className = "badge badge-error attempt-status-badge";
+              attemptBadge.hidden = false;
+            }
+          }
+        }
+        break;
+
+      case "DEBUG_ABORT":
       case "STEP_FAIL":
         if (stepId) {
-          const isSuccess = type === "STEP_SUCCESS";
-          const panel = stepPanels.get(requestId)?.get(stepId);
-          const tag = panel?.querySelector(".step-status-tag") as HTMLElement;
-          if (tag) {
-            tag.textContent = isSuccess ? "Success" : "Failed";
-            tag.className = isSuccess ? "step-status-tag badge badge-primary" : "step-status-tag badge";
+          const panel = stepPanels.get(requestId || currentRequestId || "default")?.get(stepId);
+          if (panel) {
+            const tag = panel.querySelector(".step-status-tag") as HTMLElement | null;
+            if (tag) {
+              tag.textContent = type === "DEBUG_ABORT" ? "Aborted" : "Failed";
+              tag.className = "step-status-tag badge badge-error";
+            }
           }
-          const planRowBadge = document.getElementById(`planStepBadge-${stepId}`);
-          if (planRowBadge) {
-            planRowBadge.textContent = isSuccess ? "Done" : "Failed";
-            planRowBadge.className = isSuccess ? "badge badge-primary" : "badge";
-          }
+          updateProgressStep(stepId, "failed");
         }
         break;
 
       case "SUMMARY_START":
-        summarySpinnerEl = makeSpinner("Synthesizing final workflow summary...");
-        terminalEl.appendChild(summarySpinnerEl);
-        terminalEl.scrollTop = terminalEl.scrollHeight;
+        setWorkingState("Writing summary...");
         break;
 
-      case "SUMMARY_REPORT":
-        if (summarySpinnerEl) {
-          summarySpinnerEl.remove();
-          summarySpinnerEl = null;
-        }
+      case "SUMMARY_REPORT": {
         const sumCard = document.createElement("div");
         sumCard.className = "plan-summary-card";
         const keyResults = (data.key_results ?? []) as string[];
@@ -741,24 +1545,29 @@ function connectWs() {
             <span>Workflow Summary</span>
             <span class="badge badge-primary">${escapeHtml(data.final_outcome || "Complete")}</span>
           </div>
-          <div style="font-size: 13px; line-height: 1.5; color: var(--text-primary); margin-bottom: 8px;">
+          <div style="font-size: 13px; line-height: 1.5; color: var(--text-primary); margin-bottom: 8px; user-select: text;">
             ${escapeHtml(data.total_summary || "")}
           </div>
-          ${keyResults.length ? `
-            <div style="font-size: 11.5px; color: var(--text-muted);">
+          ${keyResults.length
+            ? `
+            <div style="font-size: 11.5px; color: var(--text-muted); user-select: text;">
               <strong>Key Results:</strong>
               <ul style="margin: 4px 0 0 16px;">
                 ${keyResults.map((k) => `<li>${escapeHtml(k)}</li>`).join("")}
               </ul>
             </div>
-          ` : ""}
+          `
+            : ""
+          }
         `;
         terminalEl.appendChild(sumCard);
-        terminalEl.scrollTop = terminalEl.scrollHeight;
+        smartScrollToBottom();
         break;
+      }
 
       case "REQUEST_COMPLETE":
         lockSend(false);
+        setWorkingState(null);
         break;
 
       default:
@@ -766,16 +1575,18 @@ function connectWs() {
     }
   };
 
-  socket.onerror = (e) => {
+  socket.onerror = () => {
     sidebarStatusDot.className = "status-dot disconnected";
     sidebarStatusLabel.textContent = "Error";
     lockSend(false);
+    setWorkingState(null);
   };
 
   socket.onclose = () => {
     sidebarStatusDot.className = "status-dot disconnected";
     sidebarStatusLabel.textContent = "Disconnected";
     lockSend(false);
+    setWorkingState(null);
   };
 }
 
@@ -789,6 +1600,8 @@ function sendUserCommand() {
     return;
   }
 
+  resetProgressDrawer();
+  setWorkingState("Planning...");
   appendUserBubble(text);
   socket.send(text);
   commandInput.value = "";
@@ -813,28 +1626,41 @@ commandInput.addEventListener("input", () => {
 clearSessionBtn.addEventListener("click", () => {
   terminalEl.innerHTML = "";
   stepPanels.clear();
-  planningSpinnerEl = null;
-  summarySpinnerEl = null;
+  currentRequestId = null;
+  currentExecutingStepId = null;
   sessionAutoApprove = false;
   updateModeBadge();
+  resetProgressDrawer();
+  setWorkingState(null);
+  isUserNearBottom = true;
+  if (jumpToLatestBtn) {
+    jumpToLatestBtn.hidden = true;
+  }
 });
 
 // Stream output from native shell (realtime live terminal streaming)
-const w = window as any;
-if (w.appAPI?.terminal?.onStreamOutput) {
-  w.appAPI.terminal.onStreamOutput((data: { text: string; isError: boolean }) => {
+const _win = window as any;
+if (_win.appAPI?.terminal?.onStreamOutput) {
+  _win.appAPI.terminal.onStreamOutput((data: { text: string; isError: boolean }) => {
     if (currentRequestId && currentExecutingStepId) {
       const panel = stepPanels.get(currentRequestId)?.get(currentExecutingStepId);
-      let outBox = panel?.querySelector(".step-output-box") as HTMLElement | null;
-      if (!outBox) {
-        const approvalCard = document.querySelector(`.approval-card[data-request-id="${currentRequestId}"][data-step-id="${currentExecutingStepId}"]`);
-        outBox = approvalCard?.querySelector(".approval-output") as HTMLElement | null;
-      }
-      if (outBox && data.text) {
-        const text = data.text.replace("PROMPT_#END#", "").replace(/_CURRENT_DIR:.*\n?/, "");
-        if (text.trim()) {
-          outBox.style.display = "block";
-          outBox.textContent += text;
+      if (panel && data.text) {
+        const cleanedChunk = data.text
+          .replace("PROMPT_#END#", "")
+          .replace(/_CURRENT_DIR:.*\n?/, "");
+        if (cleanedChunk.trim()) {
+          const attemptEl = getActiveAttempt(panel);
+          const outBox = attemptEl.querySelector(".step-output-box") as HTMLPreElement | null;
+          if (outBox) {
+            outBox.hidden = false;
+            if (outBox.textContent === "Running command in shell...") {
+              outBox.textContent = cleanedChunk;
+            } else {
+              outBox.textContent += cleanedChunk;
+            }
+            requestAnimationFrame(() => syncOutputExpandVisibility(attemptEl));
+            smartScrollToBottom();
+          }
         }
       }
     }
@@ -842,7 +1668,7 @@ if (w.appAPI?.terminal?.onStreamOutput) {
 }
 
 // ============================================================================
-// Settings Page API Operations (Layer 5)
+// Settings Page API Operations
 // ============================================================================
 
 async function fetchKeys(): Promise<ApiKeyItem[]> {
@@ -869,24 +1695,22 @@ async function renderKeysTable() {
 
     keysEmptyState.style.display = "none";
 
+    const providerIcons: Record<string, string> = {
+      gemini: "✦",
+      openai: "◈",
+      anthropic: "▲",
+      grok: "✕",
+      openrouter: "⬡",
+    };
+
     keys.forEach((k) => {
       const tr = document.createElement("tr");
-
-      // Provider cell with icon
-      const providerIcons: Record<string, string> = {
-        gemini: "✦",
-        openai: "◈",
-        anthropic: "▲",
-        grok: "✕",
-        openrouter: "⬡",
-      };
-
       const hasFailed = k.fail_count > 0;
       const statusBadgeHtml = !k.enabled
         ? `<span class="badge">Disabled</span>`
         : hasFailed
-        ? `<span class="badge" style="color: #ffb4ab; border-color: rgba(255,180,171,0.4);" title="${escapeHtml(k.last_error || '')}">Failed (${k.fail_count})</span>`
-        : `<span class="badge badge-active">Ready</span>`;
+          ? `<span class="badge badge-error" title="${escapeHtml(k.last_error || "")}">Failed (${k.fail_count})</span>`
+          : `<span class="badge badge-active">Ready</span>`;
 
       tr.innerHTML = `
         <td>
@@ -919,8 +1743,8 @@ async function renderKeysTable() {
         </td>
         <td style="text-align: right;">
           <div style="display: flex; align-items: center; justify-content: flex-end; gap: 6px;">
-            <button class="btn btn-sm" data-key-test="${k.id}">Test</button>
-            <button class="btn btn-sm btn-icon" data-key-delete="${k.id}" title="Delete key">
+            <button type="button" class="btn btn-sm" data-key-test="${k.id}">Test</button>
+            <button type="button" class="btn btn-sm btn-icon" data-key-delete="${k.id}" title="Delete key">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="3 6 5 6 21 6"></polyline>
                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -930,7 +1754,6 @@ async function renderKeysTable() {
         </td>
       `;
 
-      // Wire Enable/Disable Toggle
       const toggle = tr.querySelector(`input[data-key-toggle="${k.id}"]`) as HTMLInputElement;
       toggle.addEventListener("change", async () => {
         try {
@@ -940,13 +1763,12 @@ async function renderKeysTable() {
             body: JSON.stringify({ enabled: toggle.checked }),
           });
           renderKeysTable();
-        } catch (err) {
-          alert("Failed to update key state");
+        } catch (err: any) {
+          showErrorModal(err?.message || "Failed to update key state", "Failed to update key");
           toggle.checked = !toggle.checked;
         }
       });
 
-      // Wire Test Button
       const testBtn = tr.querySelector(`button[data-key-test="${k.id}"]`) as HTMLButtonElement;
       testBtn.addEventListener("click", async () => {
         const origText = testBtn.innerHTML;
@@ -961,40 +1783,47 @@ async function renderKeysTable() {
           const res = await fetch(`${BACKEND_BASE}/keys/${k.id}/test`, { method: "POST" });
           const resData = await res.json();
           if (resData.ok) {
-            testBtn.innerHTML = `<span style="color: #27c93f;">✓ OK</span>`;
+            testBtn.innerHTML = `<span>✓ OK</span>`;
+            showToast(`Key "${k.label}" verified`);
           } else {
-            testBtn.innerHTML = `<span style="color: #ffb4ab;">✕ Fail</span>`;
-            alert(`Key Test Failed:\n${resData.error}`);
+            testBtn.innerHTML = `<span style="color: var(--error-fg);">✕ Fail</span>`;
+            showErrorModal(resData.error || "Key test failed", "Key Test Failed");
           }
         } catch (err: any) {
-          testBtn.innerHTML = `<span style="color: #ffb4ab;">✕ Fail</span>`;
-          alert(`Test request failed: ${err.message}`);
+          testBtn.innerHTML = `<span style="color: var(--error-fg);">✕ Fail</span>`;
+          showErrorModal(err?.message || "Test request failed", "Key Test Failed");
         } finally {
           setTimeout(() => {
             testBtn.disabled = false;
             testBtn.innerHTML = origText;
             renderKeysTable();
-          }, 2000);
+          }, 1800);
         }
       });
 
-      // Wire Delete Button
       const deleteBtn = tr.querySelector(`button[data-key-delete="${k.id}"]`) as HTMLButtonElement;
       deleteBtn.addEventListener("click", async () => {
-        if (!confirm(`Delete key "${k.label}"?`)) return;
+        const confirmed = await showConfirmModal(
+          "Delete API key",
+          `Remove "${k.label}" (${k.provider}) from the failover chain?`,
+          "Delete"
+        );
+        if (!confirmed) return;
+
         try {
           await fetch(`${BACKEND_BASE}/keys/${k.id}`, { method: "DELETE" });
+          showToast(`Deleted "${k.label}"`);
           renderKeysTable();
         } catch (err: any) {
-          alert("Failed to delete key: " + err.message);
+          showErrorModal(err?.message || "Failed to delete key", "Delete Failed");
         }
       });
 
       keysTableBody.appendChild(tr);
     });
-  } catch (err) {
+  } catch {
     keysEmptyState.style.display = "flex";
-    keysEmptyState.innerHTML = `<p style="color: #ffb4ab;">Unable to load API keys from backend.</p>`;
+    keysEmptyState.innerHTML = `<p style="color: var(--error-fg);">Unable to load API keys from backend.</p>`;
   }
 }
 
@@ -1006,12 +1835,11 @@ async function loadSettingsPage() {
     autoApprove = s.auto_approve;
     autoApproveToggle.checked = autoApprove;
     updateModeBadge();
-  } catch (err) {
-    console.error("Failed to fetch settings", err);
+  } catch {
+    // Ignore settings load errors on background refresh
   }
 }
 
-// Auto-Approve switch handler
 autoApproveToggle.addEventListener("change", async () => {
   try {
     const val = autoApproveToggle.checked;
@@ -1023,26 +1851,23 @@ autoApproveToggle.addEventListener("change", async () => {
     autoApprove = val;
     sessionAutoApprove = false;
     updateModeBadge();
-  } catch (err) {
-    alert("Failed to update auto-run setting");
+    showToast(val ? "Auto-run enabled" : "Approval mode enabled");
+  } catch (err: any) {
+    showErrorModal(err?.message || "Failed to update auto-run setting", "Settings Update Failed");
     autoApproveToggle.checked = !autoApproveToggle.checked;
   }
 });
 
-// Update default model placeholder when provider changes
 newKeyProvider.addEventListener("change", () => {
   const provider = newKeyProvider.value;
-  const def = DEFAULT_MODELS[provider] || "gemini-2.5-flash";
-  newKeyModel.value = def;
+  newKeyModel.value = DEFAULT_MODELS[provider] || "gemini-2.5-flash";
 });
 
-// Toggle password visibility
 toggleKeyVisibilityBtn.addEventListener("click", () => {
   const isPass = newKeyValue.type === "password";
   newKeyValue.type = isPass ? "text" : "password";
 });
 
-// Add Key Form Submit
 addKeyForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const provider = newKeyProvider.value;
@@ -1052,7 +1877,7 @@ addKeyForm.addEventListener("submit", async (e) => {
   const priority = parseInt(newKeyPriority.value, 10) || 10;
 
   if (!label || !apiKey || !model) {
-    alert("Please fill all fields");
+    showErrorModal("Please fill in label, API key secret, and model identifier.", "Missing Required Fields");
     return;
   }
 
@@ -1070,17 +1895,17 @@ addKeyForm.addEventListener("submit", async (e) => {
       throw new Error(errJson.detail || "Server rejected key");
     }
 
-    // Clear password field immediately per security rules
     newKeyValue.value = "";
     newKeyLabel.value = "";
     addKeyStatusMessage.textContent = "Key added successfully!";
+    showToast("API key added");
     setTimeout(() => {
       addKeyStatusMessage.textContent = "Stored locally in SQLite";
     }, 2500);
 
     renderKeysTable();
   } catch (err: any) {
-    alert("Failed to add key: " + err.message);
+    showErrorModal(err?.message || "Failed to add API key", "Add Key Failed");
     addKeyStatusMessage.textContent = "Error saving key";
   }
 });
@@ -1093,9 +1918,6 @@ refreshSettingsBtn.addEventListener("click", () => {
 // Initialization
 // ============================================================================
 
-// Initialize default model suggestion on load
 newKeyModel.value = DEFAULT_MODELS[newKeyProvider.value] || "gemini-2.5-flash";
-
-// Initial load & connection
 loadSettingsPage();
 connectWs();
