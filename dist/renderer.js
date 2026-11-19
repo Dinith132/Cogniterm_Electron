@@ -1,215 +1,188 @@
 "use strict";
-const WS_URL = "ws://localhost:8000/ws ";
-const statusEl = document.getElementById("status");
+// ============================================================================
+// Cogniterm Desktop Renderer
+// Plain TypeScript, zero framework, shadcn-inspired monochrome precision UI.
+// ============================================================================
+// --- Backend Configuration (Single source of truth) ---
+const BACKEND_BASE = "http://localhost:8000";
+const WS_URL = BACKEND_BASE.replace(/^http/, "ws") + "/ws";
+// --- DOM Elements: Navigation & Shell ---
+const navConsoleBtn = document.getElementById("navConsoleBtn");
+const navSettingsBtn = document.getElementById("navSettingsBtn");
+const viewConsole = document.getElementById("view-console");
+const viewSettings = document.getElementById("view-settings");
+const sidebarStatusDot = document.getElementById("sidebarStatusDot");
+const sidebarStatusLabel = document.getElementById("sidebarStatusLabel");
+const sidebarActiveProvider = document.getElementById("sidebarActiveProvider");
+const winCloseBtn = document.getElementById("winCloseBtn");
+const winMinBtn = document.getElementById("winMinBtn");
+const winMaxBtn = document.getElementById("winMaxBtn");
+const quickReconnectBtn = document.getElementById("quickReconnectBtn");
+// --- DOM Elements: Console View ---
+const terminalEl = document.getElementById("terminal");
 const commandInput = document.getElementById("commandInput");
 const sendBtn = document.getElementById("sendBtn");
-const clearBtn = document.getElementById("clearBtn");
-const terminalEl = document.getElementById("terminal");
-const planListEl = document.getElementById("plan-list");
 const promptPathEl = document.getElementById("promptPath");
-const sidebarToggle = document.getElementById("sidebarToggle");
-const sidebar = document.getElementById("sidebar");
-const closeBtn = document.querySelector(".control-button.close");
-const minBtn = document.querySelector(".control-button.minimize");
-const maxBtn = document.querySelector(".control-button.maximize");
-// Settings modal elements
-const settingsBtn = document.getElementById("settingsBtn");
-const settingsModal = document.getElementById("settingsModal");
-const closeSettings = document.getElementById("closeSettings");
-const themeSelect = document.getElementById("themeSelect");
-const fontSizeSlider = document.getElementById("fontSizeSlider");
-const fontSizeValue = document.getElementById("fontSizeValue");
-const transparencySlider = document.getElementById("transparencySlider");
-const transparencyValue = document.getElementById("transparencyValue");
-// ---- state ----
+const autoRunBadge = document.getElementById("autoRunBadge");
+const clearSessionBtn = document.getElementById("clearSessionBtn");
+// --- DOM Elements: Settings View ---
+const refreshSettingsBtn = document.getElementById("refreshSettingsBtn");
+const keysTableBody = document.getElementById("keysTableBody");
+const keysEmptyState = document.getElementById("keysEmptyState");
+const autoApproveToggle = document.getElementById("autoApproveToggle");
+const addKeyForm = document.getElementById("addKeyForm");
+const newKeyProvider = document.getElementById("newKeyProvider");
+const newKeyLabel = document.getElementById("newKeyLabel");
+const newKeyValue = document.getElementById("newKeyValue");
+const newKeyModel = document.getElementById("newKeyModel");
+const newKeyPriority = document.getElementById("newKeyPriority");
+const toggleKeyVisibilityBtn = document.getElementById("toggleKeyVisibilityBtn");
+const addKeyStatusMessage = document.getElementById("addKeyStatusMessage");
+// --- Application State ---
 let socket = null;
 let currentRequestId = null;
 let currentExecutingStepId = null;
-let currentDir = "";
-const pendingExecutions = new Map(); // plan list items by step_id
-const stepPanels = new Map(); // per-step UI panels
+let currentDir = "~";
+// Execution & approval state
+let autoApprove = true; // Stored preference from backend
+let sessionAutoApprove = false; // "Approve all" for the current request only
+const stepPanels = new Map();
 let planningSpinnerEl = null;
 let summarySpinnerEl = null;
-// const convert = new AnsiToHtml();
-// ---- helpers ----
+// Provider default model suggestions (editable by user)
+const DEFAULT_MODELS = {
+    gemini: "gemini-2.5-flash",
+    openai: "gpt-4o-mini",
+    anthropic: "claude-3-5-haiku-20241022",
+    grok: "grok-beta",
+    openrouter: "openai/gpt-4o-mini",
+};
+// ============================================================================
+// Shell & Navigation Handlers
+// ============================================================================
+function switchView(target) {
+    if (target === "console") {
+        viewConsole.classList.add("active");
+        viewSettings.classList.remove("active");
+        navConsoleBtn.classList.add("active");
+        navSettingsBtn.classList.remove("active");
+        commandInput.focus();
+    }
+    else {
+        viewConsole.classList.remove("active");
+        viewSettings.classList.add("active");
+        navConsoleBtn.classList.remove("active");
+        navSettingsBtn.classList.add("active");
+        loadSettingsPage();
+    }
+}
+navConsoleBtn.addEventListener("click", () => switchView("console"));
+navSettingsBtn.addEventListener("click", () => switchView("settings"));
+winCloseBtn?.addEventListener("click", () => window.appAPI.windowControl("close"));
+winMinBtn?.addEventListener("click", () => window.appAPI.windowControl("minimize"));
+winMaxBtn?.addEventListener("click", () => window.appAPI.windowControl("maximize"));
+quickReconnectBtn?.addEventListener("click", () => {
+    if (socket && socket.readyState !== WebSocket.CLOSED) {
+        socket.close();
+    }
+    connectWs();
+});
+// ============================================================================
+// Terminal & Execution Helpers
+// ============================================================================
 function lockSend(lock) {
     sendBtn.disabled = lock;
     commandInput.disabled = lock;
-    // Update send button visual state
     if (lock) {
-        sendBtn.style.opacity = '0.5';
-        sendBtn.style.cursor = 'not-allowed';
+        sendBtn.style.opacity = "0.4";
     }
     else {
-        sendBtn.style.opacity = '1';
-        sendBtn.style.cursor = 'pointer';
+        sendBtn.style.opacity = "1";
+        commandInput.focus();
     }
 }
 function updatePrompt() {
-    if (promptPathEl && currentDir) {
-        // Show just the directory name for cleaner UI
-        const dirName = currentDir.split('/').pop() || currentDir;
-        promptPathEl.textContent = "dinith@kali:~" + currentDir;
+    if (promptPathEl) {
+        promptPathEl.textContent = currentDir;
     }
 }
-function appendLine(kind, text, codeBlock) {
-    if (typeof text === "string" && text.includes("PROMPT_#END#"))
+function updateModeBadge() {
+    if (!autoRunBadge)
         return;
-    const line = document.createElement("div");
-    line.className = `line ${kind.toLowerCase()}`;
-    const time = new Date().toLocaleTimeString();
-    const meta = document.createElement("span");
-    meta.className = "meta";
-    meta.textContent = `[${time}] `;
-    const tag = document.createElement("span");
-    tag.textContent = `[${kind}] `;
-    tag.className = kind.toLowerCase();
-    const content = document.createElement("span");
-    content.textContent = text;
-    // line.appendChild(meta);
-    // line.appendChild(tag);
-    line.appendChild(content);
-    if (codeBlock) {
-        const code = document.createElement("pre");
-        code.className = "code";
-        code.textContent = codeBlock;
-        line.appendChild(code);
+    if (sessionAutoApprove) {
+        autoRunBadge.textContent = "Auto-run active (Session)";
+        autoRunBadge.className = "badge badge-active";
     }
-    terminalEl.appendChild(line);
+    else if (autoApprove) {
+        autoRunBadge.textContent = "Auto-run active";
+        autoRunBadge.className = "badge badge-active";
+    }
+    else {
+        autoRunBadge.textContent = "Approval mode";
+        autoRunBadge.className = "badge";
+    }
+}
+function appendUserBubble(text) {
+    const bubble = document.createElement("div");
+    bubble.className = "chat-bubble user-msg";
+    const header = document.createElement("div");
+    header.className = "chat-bubble-header";
+    header.innerHTML = `<span>You</span><span>${new Date().toLocaleTimeString()}</span>`;
+    const content = document.createElement("div");
+    content.className = "chat-bubble-content";
+    content.textContent = text;
+    bubble.appendChild(header);
+    bubble.appendChild(content);
+    terminalEl.appendChild(bubble);
     terminalEl.scrollTop = terminalEl.scrollHeight;
 }
-// Typewriter effect for system info
-// function typewriterLine(kind: string, text: string, delay: number = 0): Promise<void> {
-//   return new Promise(resolve => {
-//     const line = document.createElement("div");
-//     line.className = "line";
-//     const tag = document.createElement("span");
-//     tag.textContent = `[${kind}] `;
-//     tag.className = kind.toLowerCase();
-//     const content = document.createElement("span");
-//     line.appendChild(tag);
-//     line.appendChild(content);
-//     terminalEl.appendChild(line);
-//     let index = 0;
-//     const timer = setInterval(() => {
-//       if (index < text.length) {
-//         content.textContent += text[index];
-//         index++;
-//         terminalEl.scrollTop = terminalEl.scrollHeight;
-//       } else {
-//         clearInterval(timer);
-//         resolve();
-//       }
-//     }, delay);
-//   });
-// }
-const startpanel = document.createElement("div");
-startpanel.className = "typewriter-panel";
-const start_body = document.createElement("div");
-start_body.className = "typewriter-body";
-startpanel.appendChild(start_body);
-// Append panel to terminal
-terminalEl.appendChild(startpanel);
-terminalEl.scrollTop = terminalEl.scrollHeight;
-async function typewriterPanel(kind, text, delay = 1) {
-    // Create a container div similar to step panel but simpler
-    // Typewriter effect
-    let index = 0;
-    return new Promise(resolve => {
-        const timer = setInterval(async () => {
-            // body.textContent +=text;
-            if (index < 1) {
-                // const char = text[index];
-                const html = await window.appAPI.asni.ansiToHtml(text);
-                const pre = document.createElement("pre");
-                pre.innerHTML = html;
-                pre.style.whiteSpace = "pre"; // preserve all spaces and line breaks
-                pre.style.fontFamily = "monospace"; // terminal-like font
-                start_body.appendChild(pre);
-                index++;
-                terminalEl.scrollTop = terminalEl.scrollHeight;
-            }
-            else {
-                clearInterval(timer);
-                resolve(startpanel); // return the panel for further use if needed
-            }
-        });
-    });
-    // return new Promise(resolve => {
-    //   body.textContent = text;
-    // })
+function appendFailoverNotice(data) {
+    const notice = document.createElement("div");
+    notice.className = "failover-notice";
+    notice.innerHTML = `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+      <line x1="12" y1="9" x2="12" y2="13"></line>
+      <line x1="12" y1="17" x2="12.01" y2="17"></line>
+    </svg>
+    <div>
+      <div><strong>Failover:</strong> ${escapeHtml(data.failed_key_label)} (${escapeHtml(data.failed_provider)}) failed</div>
+      <div style="font-size: 11px; color: var(--text-dim);">${escapeHtml(data.reason)}</div>
+      <div style="margin-top: 3px;">Switched to <strong style="color: var(--text-primary);">${escapeHtml(data.next_key_label)}</strong> (${escapeHtml(data.next_provider)})</div>
+    </div>
+  `;
+    terminalEl.appendChild(notice);
+    terminalEl.scrollTop = terminalEl.scrollHeight;
 }
-function tryParseJSON(s) {
-    try {
-        return JSON.parse(s);
-    }
-    catch {
-        return null;
-    }
+function appendErrorBanner(message, details) {
+    const banner = document.createElement("div");
+    banner.className = "error-banner";
+    banner.innerHTML = `
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink: 0; margin-top: 2px;">
+      <circle cx="12" cy="12" r="10"></circle>
+      <line x1="15" y1="9" x2="9" y2="15"></line>
+      <line x1="9" y1="9" x2="15" y2="15"></line>
+    </svg>
+    <div style="flex: 1;">
+      <div style="font-weight: 500;">${escapeHtml(message)}</div>
+      ${details ? `<div style="font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); margin-top: 4px;">${escapeHtml(details)}</div>` : ""}
+    </div>
+  `;
+    terminalEl.appendChild(banner);
+    terminalEl.scrollTop = terminalEl.scrollHeight;
 }
-function getRunCommandFn() {
-    const w = window;
-    if (w.terminal && typeof w.terminal.runCommand === "function")
-        return w.terminal.runCommand.bind(w.terminal);
-    if (w.appAPI && w.appAPI.terminal && typeof w.appAPI.terminal.runCommand === "function")
-        return w.appAPI.terminal.runCommand.bind(w.appAPI.terminal);
-    if (typeof w.runCommand === "function")
-        return w.runCommand.bind(w);
-    return null;
-}
-const runLocalCommand = async (cmd) => {
-    const fn = getRunCommandFn();
-    if (!fn)
-        throw new Error("Local runCommand API not found.");
-    return await fn(cmd);
-};
-// ---- tiny UI widgets ----
 function makeSpinner(text) {
     const wrap = document.createElement("div");
-    wrap.className = "spinner";
-    const dot = document.createElement("span");
-    dot.className = "spinner-dot";
-    dot.textContent = "●";
-    const label = document.createElement("span");
-    label.className = "spinner-text";
-    label.textContent = ` ${text}`;
-    wrap.appendChild(dot);
-    wrap.appendChild(label);
+    wrap.className = "badge";
+    wrap.style.alignSelf = "center";
+    wrap.style.margin = "8px auto";
+    wrap.innerHTML = `
+    <svg class="spinner-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
+    </svg>
+    <span>${escapeHtml(text)}</span>
+  `;
     return wrap;
-}
-function completeSpinner(sp, doneText) {
-    if (!sp)
-        return;
-    sp.classList.add("spinner-done");
-    const label = sp.querySelector(".spinner-text");
-    if (label && doneText)
-        label.textContent = ` ${doneText}`;
-}
-function makeCollapsible(title, code) {
-    const root = document.createElement("div");
-    root.className = "collapsible";
-    const header = document.createElement("div");
-    header.className = "collapsible-header";
-    header.textContent = title;
-    const chev = document.createElement("span");
-    chev.className = "chevron";
-    chev.textContent = "▼";
-    header.appendChild(chev);
-    const body = document.createElement("div");
-    body.className = "collapsible-body";
-    if (code) {
-        const pre = document.createElement("pre");
-        pre.className = "code";
-        pre.textContent = code;
-        body.appendChild(pre);
-    }
-    header.addEventListener("click", () => {
-        body.classList.toggle("collapsed");
-        chev.textContent = body.classList.contains("collapsed") ? "▶" : "▼";
-    });
-    root.appendChild(header);
-    root.appendChild(body);
-    return { root, body };
 }
 function getOrCreateStepPanel(requestId, stepId, description) {
     if (!stepPanels.has(requestId)) {
@@ -221,107 +194,201 @@ function getOrCreateStepPanel(requestId, stepId, description) {
     }
     const panel = document.createElement("div");
     panel.className = "step-panel";
-    panel.dataset.stepId = stepId;
     panel.dataset.requestId = requestId;
-    const header = document.createElement("div");
-    header.className = "step-header";
-    const statusDot = document.createElement("span");
-    statusDot.className = "status-dot status-pending";
-    const title = document.createElement("span");
-    title.className = "step-title";
-    title.textContent = `Step ${stepId}${description ? `: ${description}` : ""}`;
-    const spinner = makeSpinner("Running...");
-    spinner.classList.add("step-spinner");
-    header.appendChild(statusDot);
-    header.appendChild(title);
-    header.appendChild(spinner);
-    const body = document.createElement("div");
-    body.className = "step-body";
-    const reasoningBlock = document.createElement("div");
-    reasoningBlock.className = "step-reasoning";
-    const codeWrap = document.createElement("div");
-    codeWrap.className = "step-code-wrap";
-    const outputWrap = document.createElement("div");
-    outputWrap.className = "step-output-wrap";
-    const outPre = document.createElement("pre");
-    outPre.className = "code";
-    outPre.dataset.stepOutput = `${requestId}:${stepId}`;
-    outputWrap.appendChild(outPre);
-    body.appendChild(reasoningBlock);
-    body.appendChild(codeWrap);
-    body.appendChild(outputWrap);
-    panel.appendChild(header);
-    panel.appendChild(body);
+    panel.dataset.stepId = stepId;
+    panel.innerHTML = `
+    <div class="step-panel-header">
+      <div class="step-title-wrap">
+        <span class="badge badge-active">${escapeHtml(stepId)}</span>
+        <span>${escapeHtml(description || "")}</span>
+      </div>
+      <div class="step-status-tag badge" id="statusTag-${requestId}-${stepId}">Running</div>
+    </div>
+    <div class="step-panel-body">
+      <div class="step-reasoning" id="reasoning-${requestId}-${stepId}" style="display: none;"></div>
+      <div class="code-box" id="code-${requestId}-${stepId}" style="display: none;"></div>
+      <pre class="step-output-box" id="output-${requestId}-${stepId}" style="display: none;"></pre>
+    </div>
+  `;
     terminalEl.appendChild(panel);
     terminalEl.scrollTop = terminalEl.scrollHeight;
     requestPanels.set(stepId, panel);
     return panel;
 }
-function setStepStatus(requestId, stepId, status) {
-    const panel = stepPanels.get(requestId)?.get(stepId);
-    if (!panel)
-        return;
-    const dot = panel.querySelector(".status-dot");
-    const spinner = panel.querySelector(".step-spinner");
-    if (dot) {
-        dot.classList.remove("status-pending", "status-running", "status-success", "status-failed");
-        dot.classList.add(`status-${status}`);
+async function runLocalCommand(cmd) {
+    const w = window;
+    if (w.appAPI?.terminal?.runCommand) {
+        return await w.appAPI.terminal.runCommand(cmd);
     }
-    if (spinner) {
-        if (status === "running" || status === "pending") {
-            spinner.classList.remove("spinner-done");
+    if (w.terminal?.runCommand) {
+        return await w.terminal.runCommand(cmd);
+    }
+    throw new Error("Terminal runCommand API not available");
+}
+function cleanCommandOutput(output) {
+    const lines = output.split("\n");
+    while (lines.length) {
+        const lastLine = lines[lines.length - 1]?.trim() ?? "";
+        if (lastLine === "PROMPT_#END#") {
+            lines.pop();
+        }
+        else if (lastLine.startsWith("_CURRENT_DIR:")) {
+            currentDir = lastLine.replace("_CURRENT_DIR:", "").trim();
+            updatePrompt();
+            lines.pop();
+        }
+        else if (lastLine === "") {
+            lines.pop();
         }
         else {
-            completeSpinner(spinner, status === "success" ? "Done" :
-                status === "failed" ? "Failed" : undefined);
+            break;
         }
+    }
+    return lines.join("\n").trim();
+}
+function escapeHtml(str) {
+    return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+}
+function tryParseJSON(s) {
+    try {
+        return JSON.parse(s);
+    }
+    catch {
+        return null;
     }
 }
-async function showStartupInfo() {
-    try {
-        // appendLine("SYSTEM", "Initializing futuristic terminal...");
-        // Add a small delay for visual effect
-        await new Promise(resolve => setTimeout(resolve, 500));
-        // Run fastfetch for system info
-        const x = "screenfetch";
-        const output = await runLocalCommand(x);
-        const lines = output.split("\n");
-        // Display system info with typewriter effect
-        for (const line of lines) {
-            if (!line.includes("PROMPT_#END#") && !line.includes("_CURRENT_DIR:")) {
-                await typewriterPanel("SYSTEM", line, 20);
-                await new Promise(resolve => setTimeout(resolve, 50));
-            }
-        }
-        // Get initial directory
-        const dirOutput = await runLocalCommand("pwd");
-        const dirLines = dirOutput.split("\n");
-        for (const line of dirLines) {
-            if (line.trim() && !line.includes("PROMPT_#END#") && !line.startsWith("_CURRENT_DIR:")) {
-                currentDir = line.trim();
-                break;
-            }
-            if (line.startsWith("_CURRENT_DIR:")) {
-                currentDir = line.replace("_CURRENT_DIR:", "").trim();
-                break;
-            }
-        }
-        updatePrompt();
-        // appendLine("SYSTEM", `Current directory: ${currentDir}`);
-        // appendLine("SYSTEM", "Terminal ready for AI-powered commands");
-    }
-    catch (err) {
-        const errStr = err instanceof Error ? err.message : String(err);
-        appendLine("ERROR", `Failed to run startup info: ${errStr}`);
-        // Fallback - at least get the directory
+// ============================================================================
+// Approval Mode Card (Correction C)
+// One approval card per step. Approve, Reject, Approve all.
+// ============================================================================
+function renderApprovalCard(requestId, stepId, code, stepDescription) {
+    const card = document.createElement("div");
+    card.className = "approval-card state-pending";
+    card.id = `approval-${requestId}-${stepId}`;
+    card.innerHTML = `
+    <div class="approval-header">
+      <div class="approval-title-wrap">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        </svg>
+        <div>
+          <div class="approval-title">Approval Required: ${escapeHtml(stepId)}</div>
+          <div class="approval-desc">${escapeHtml(stepDescription || "The agent wants to execute this command")}</div>
+        </div>
+      </div>
+      <span class="badge" id="cardBadge-${requestId}-${stepId}">Pending</span>
+    </div>
+
+    <div class="approval-code-wrap">
+      <div class="code-box">${escapeHtml(code)}</div>
+      <pre class="step-output-box" id="approvalOutput-${requestId}-${stepId}" style="display: none;"></pre>
+    </div>
+
+    <div class="approval-actions" id="approvalActions-${requestId}-${stepId}">
+      <button class="btn btn-sm" id="btnReject-${requestId}-${stepId}">Reject</button>
+      <button class="btn btn-sm" id="btnApproveAll-${requestId}-${stepId}" title="Auto-run remaining steps in this session">Approve all</button>
+      <button class="btn btn-primary btn-sm" id="btnApprove-${requestId}-${stepId}">Approve</button>
+    </div>
+  `;
+    terminalEl.appendChild(card);
+    terminalEl.scrollTop = terminalEl.scrollHeight;
+    const btnApprove = card.querySelector(`#btnApprove-${requestId}-${stepId}`);
+    const btnReject = card.querySelector(`#btnReject-${requestId}-${stepId}`);
+    const btnApproveAll = card.querySelector(`#btnApproveAll-${requestId}-${stepId}`);
+    const cardBadge = card.querySelector(`#cardBadge-${requestId}-${stepId}`);
+    const actionsDiv = card.querySelector(`#approvalActions-${requestId}-${stepId}`);
+    const outPre = card.querySelector(`#approvalOutput-${requestId}-${stepId}`);
+    // Approve single action
+    const executeApproval = async () => {
+        card.className = "approval-card state-running";
+        cardBadge.textContent = "Running";
+        cardBadge.className = "badge badge-active";
+        actionsDiv.style.display = "none";
+        outPre.style.display = "block";
+        outPre.textContent = "Executing command in terminal...";
         try {
-            const dirOutput = await runLocalCommand("pwd");
-            const lines = dirOutput.split("\n");
-            for (const line of lines) {
-                if (line.trim() && !line.includes("PROMPT_#END#") && !line.startsWith("_CURRENT_DIR:")) {
-                    currentDir = line.trim();
-                    break;
-                }
+            currentExecutingStepId = stepId;
+            const rawOutput = await runLocalCommand(code);
+            const cleaned = cleanCommandOutput(rawOutput);
+            const success = !rawOutput.includes("[ERROR: Command timed out");
+            outPre.textContent = cleaned || "(No output)";
+            card.className = "approval-card state-finished";
+            cardBadge.textContent = success ? "Finished" : "Failed";
+            cardBadge.className = success ? "badge badge-primary" : "badge";
+            socket?.send(JSON.stringify({
+                type: "EXECUTE_CODE_RESULT",
+                code,
+                output: cleaned,
+                success,
+                request_id: requestId,
+                step_id: stepId,
+            }));
+        }
+        catch (err) {
+            const errStr = err?.message || String(err);
+            outPre.textContent = "Error: " + errStr;
+            card.className = "approval-card state-finished";
+            cardBadge.textContent = "Error";
+            socket?.send(JSON.stringify({
+                type: "EXECUTE_CODE_RESULT",
+                code,
+                output: errStr,
+                success: false,
+                request_id: requestId,
+                step_id: stepId,
+            }));
+        }
+        finally {
+            currentExecutingStepId = null;
+        }
+    };
+    btnApprove.addEventListener("click", () => {
+        executeApproval();
+    });
+    btnApproveAll.addEventListener("click", () => {
+        sessionAutoApprove = true;
+        updateModeBadge();
+        executeApproval();
+    });
+    btnReject.addEventListener("click", () => {
+        card.className = "approval-card state-rejected";
+        cardBadge.textContent = "Rejected";
+        cardBadge.className = "badge";
+        actionsDiv.style.display = "none";
+        socket?.send(JSON.stringify({
+            type: "COMMAND_REJECTED",
+            output: "[Command rejected by user]",
+            success: false,
+            request_id: requestId,
+            step_id: stepId,
+        }));
+    });
+}
+// ============================================================================
+// WebSocket Connection & Dispatcher
+// ============================================================================
+function connectWs() {
+    sidebarStatusDot.className = "status-dot disconnected";
+    sidebarStatusLabel.textContent = "Connecting";
+    socket = new WebSocket(WS_URL);
+    socket.onopen = async () => {
+        sidebarStatusDot.className = "status-dot connected";
+        sidebarStatusLabel.textContent = "Connected";
+        // Query pwd on launch
+        try {
+            const out = await runLocalCommand("pwd");
+            const lines = out.split("\n");
+            const dirLine = lines.find((l) => l.startsWith("_CURRENT_DIR:"));
+            if (dirLine) {
+                currentDir = dirLine.replace("_CURRENT_DIR:", "").trim();
+            }
+            else if (lines[0]) {
+                currentDir = lines[0].trim();
             }
             updatePrompt();
         }
@@ -329,451 +396,510 @@ async function showStartupInfo() {
             currentDir = "~";
             updatePrompt();
         }
-    }
-}
-// ---- WebSocket ----
-function connectWs(url = WS_URL) {
-    statusEl.textContent = `Connecting to AI agent...`;
-    socket = new WebSocket(url);
-    socket.onopen = async () => {
-        statusEl.textContent = `Connected to ` + url;
-        const statusDot = document.querySelector(".status-dot");
-        if (statusDot)
-            statusDot.className = "status-dot connected";
-        const output = await runLocalCommand("pwd");
-        const lines = output.split("\n");
-        const currentDirLine = lines.find(line => line.startsWith("_CURRENT_DIR:"));
-        if (currentDirLine)
-            currentDir = currentDirLine.replace("_CURRENT_DIR:", "").trim();
-        updatePrompt();
-        // Show startup info first
-        await showStartupInfo();
     };
     socket.onmessage = async (ev) => {
         const raw = typeof ev.data === "string" ? ev.data : String(ev.data);
-        // Handle terminal end sentinel
+        // Legacy sentinel check: __END__
         const endProbe = tryParseJSON(raw);
         if (endProbe && endProbe.__END__ === "__END__") {
-            appendLine("SYSTEM", "\n");
             lockSend(false);
             currentExecutingStepId = null;
             return;
         }
         const msg = tryParseJSON(raw);
         if (!msg) {
-            appendLine("AGENT", raw);
             return;
         }
         const type = msg.type ?? "UNKNOWN";
         const stepId = msg.step_id ?? null;
         const requestId = msg.request_id ?? null;
         const data = msg.data ?? {};
-        currentRequestId = requestId;
-        // Handle different message types
+        if (requestId) {
+            currentRequestId = requestId;
+        }
         switch (type) {
+            case "REQUEST_START":
+                sessionAutoApprove = false; // Reset session override per request
+                updateModeBadge();
+                break;
+            case "ACTIVE_PROVIDER":
+                sidebarActiveProvider.textContent = `Active: ${data.provider}/${data.model}`;
+                break;
+            case "FAILOVER_NOTICE":
+                appendFailoverNotice(data);
+                break;
+            case "NO_KEYS_ERROR":
+                appendErrorBanner(data.message || "All API keys failed", JSON.stringify(data.details || ""));
+                lockSend(false);
+                break;
             case "PLAN_START":
-                planningSpinnerEl = makeSpinner("Analyzing request and creating execution plan...");
+                planningSpinnerEl = makeSpinner("Analyzing request and building plan...");
                 terminalEl.appendChild(planningSpinnerEl);
                 terminalEl.scrollTop = terminalEl.scrollHeight;
                 break;
             case "PLAN_STEPS":
-                completeSpinner(planningSpinnerEl, "Plan created successfully");
-                const steps = (data.steps ?? []);
-                appendLine("PLAN", "Execution Plan Generated");
-                for (const s of steps) {
-                    appendLine("PLAN", `${s.step_id}: ${s.description}`);
-                    const li = document.createElement("li");
-                    li.textContent = `${s.step_id}: ${s.description}`;
-                    li.dataset.execId = s.step_id;
-                    li.className = "pending";
-                    planListEl.appendChild(li);
-                    pendingExecutions.set(s.step_id, li);
+                if (planningSpinnerEl) {
+                    planningSpinnerEl.remove();
+                    planningSpinnerEl = null;
                 }
-                planListEl.scrollTop = planListEl.scrollHeight;
-                break;
-            case "PLAN_COMPLETE":
-                appendLine("PLAN", `Planning complete. Total steps: ${data.total_steps}`);
-                break;
-            case "EXEC_INIT":
-                appendLine("SYSTEM", "Executing steps…");
+                const planCard = document.createElement("div");
+                planCard.className = "plan-summary-card";
+                const steps = (data.steps ?? []);
+                planCard.innerHTML = `
+          <div class="plan-card-header">
+            <span>Execution Plan</span>
+            <span>${steps.length} Operations</span>
+          </div>
+          <div class="plan-steps-list">
+            ${steps.map((s, idx) => `
+              <div class="plan-step-row" id="planStep-${s.step_id}">
+                <div><span style="font-family: var(--font-mono); margin-right: 6px; color: var(--text-dim);">${idx + 1}.</span> <strong>${escapeHtml(s.step_id)}</strong>: ${escapeHtml(s.description)}</div>
+                <span class="badge" id="planStepBadge-${s.step_id}">Pending</span>
+              </div>
+            `).join("")}
+          </div>
+        `;
+                terminalEl.appendChild(planCard);
+                terminalEl.scrollTop = terminalEl.scrollHeight;
                 break;
             case "STEP_START":
                 if (stepId) {
-                    const desc = data.description || "";
-                    const panel = getOrCreateStepPanel(requestId, stepId, desc);
-                    setStepStatus(requestId, stepId, "running");
-                    const li = pendingExecutions.get(stepId);
-                    if (li)
-                        li.className = "running";
+                    getOrCreateStepPanel(requestId, stepId, data.description);
+                    const planRowBadge = document.getElementById(`planStepBadge-${stepId}`);
+                    if (planRowBadge) {
+                        planRowBadge.textContent = "Running";
+                        planRowBadge.className = "badge badge-active";
+                    }
                 }
                 break;
             case "STEP_REASONING":
                 if (stepId) {
                     const panel = getOrCreateStepPanel(requestId, stepId);
-                    const reason = (data.reasoning ?? data.reason ?? "").toString();
-                    const block = panel.querySelector(".step-reasoning");
-                    const p = document.createElement("p");
-                    p.textContent = reason;
-                    block.appendChild(p);
-                    terminalEl.scrollTop = terminalEl.scrollHeight;
+                    const rEl = panel.querySelector(`#reasoning-${requestId}-${stepId}`);
+                    if (rEl) {
+                        rEl.style.display = "block";
+                        rEl.textContent = data.reasoning || "";
+                    }
                 }
                 break;
             case "STEP_CODE":
                 if (stepId) {
                     const panel = getOrCreateStepPanel(requestId, stepId);
-                    const codeWrap = panel.querySelector(".step-code-wrap");
-                    codeWrap.innerHTML = "";
-                    const code = (data.code ?? "").toString();
-                    const { root, body } = makeCollapsible("Code to execute", code);
-                    body.classList.add("collapsed");
-                    codeWrap.appendChild(root);
-                    terminalEl.scrollTop = terminalEl.scrollHeight;
-                }
-                break;
-            case "STEP_EXECUTION_RESULT":
-                if (stepId) {
-                    const panel = getOrCreateStepPanel(requestId, stepId);
-                    const outPre = panel.querySelector(`pre.code[data-step-output="${requestId}:${stepId}"]`);
-                    if (outPre) {
-                        const out = (data.output ?? "").toString();
-                        outPre.textContent += (outPre.textContent ? "\n" : "") + out;
+                    const cEl = panel.querySelector(`#code-${requestId}-${stepId}`);
+                    if (cEl) {
+                        cEl.style.display = "block";
+                        cEl.textContent = data.code || "";
                     }
                 }
                 break;
             case "STEP_EXECUTION_REQUEST":
                 if (stepId) {
-                    currentExecutingStepId = stepId;
-                    const li = pendingExecutions.get(stepId);
-                    if (li)
-                        li.className = "running";
-                    const panel = getOrCreateStepPanel(requestId, stepId);
-                    const outPre = panel.querySelector(`pre.code[data-step-output="${requestId}:${stepId}"]`);
                     const code = (data.code ?? "").toString();
-                    try {
-                        const output = await runLocalCommand(code);
-                        const lines = output.split("\n");
-                        // Clean output and extract directory
-                        while (lines.length) {
-                            const lastLine = lines[lines.length - 1]?.trim() ?? "";
-                            if (lastLine === "PROMPT_#END#") {
-                                lines.pop();
-                            }
-                            else if (lastLine.startsWith("_CURRENT_DIR:")) {
-                                currentDir = lastLine.replace("_CURRENT_DIR:", "").trim();
-                                updatePrompt();
-                                lines.pop();
-                            }
-                            else {
-                                break;
-                            }
+                    // Check approval mode
+                    if (autoApprove || sessionAutoApprove) {
+                        // Auto-run execution path
+                        currentExecutingStepId = stepId;
+                        const panel = getOrCreateStepPanel(requestId, stepId);
+                        const outBox = panel.querySelector(`#output-${requestId}-${stepId}`);
+                        if (outBox) {
+                            outBox.style.display = "block";
+                            outBox.textContent = "Running command in shell...";
                         }
-                        const cleaned = lines.join("\n").trim();
-                        const success = !output.includes("[ERROR: Command timed out");
-                        if (outPre && cleaned) {
-                            outPre.textContent += (outPre.textContent ? "\n" : "");
+                        try {
+                            const rawOut = await runLocalCommand(code);
+                            const cleaned = cleanCommandOutput(rawOut);
+                            const success = !rawOut.includes("[ERROR: Command timed out");
+                            if (outBox) {
+                                outBox.textContent = cleaned || "(No output)";
+                            }
+                            socket?.send(JSON.stringify({
+                                type: "EXECUTE_CODE_RESULT",
+                                code,
+                                output: cleaned,
+                                success,
+                                request_id: requestId,
+                                step_id: stepId,
+                            }));
                         }
-                        const resultMsg = {
-                            type: "EXECUTE_CODE_RESULT",
-                            code,
-                            output: cleaned,
-                            success,
-                            request_id: requestId,
-                            step_id: stepId
-                        };
-                        socket?.send(JSON.stringify(resultMsg));
-                        appendLine("EXEC", `Step ${stepId} completed successfully`);
-                        if (li) {
-                            li.className = success ? "done" : "failed";
-                            li.textContent = `${success ? "✔" : "✖"} ${li.textContent}`;
-                            if (success)
-                                pendingExecutions.delete(stepId);
+                        catch (err) {
+                            const errStr = err?.message || String(err);
+                            if (outBox) {
+                                outBox.textContent = "Execution Error: " + errStr;
+                            }
+                            socket?.send(JSON.stringify({
+                                type: "EXECUTE_CODE_RESULT",
+                                code,
+                                output: errStr,
+                                success: false,
+                                request_id: requestId,
+                                step_id: stepId,
+                            }));
+                        }
+                        finally {
+                            currentExecutingStepId = null;
                         }
                     }
-                    catch (err) {
-                        const errStr = err instanceof Error ? err.message : String(err);
-                        appendLine("ERROR", `Execution failed for step ${stepId}: ${errStr}`);
-                        const resultMsg = {
-                            type: "EXECUTE_CODE_RESULT",
-                            code,
-                            output: errStr,
-                            success: false,
-                            request_id: requestId,
-                            step_id: stepId
-                        };
-                        socket?.send(JSON.stringify(resultMsg));
-                        if (li) {
-                            li.className = "failed";
-                            li.textContent = `✖ ${li.textContent}`;
-                        }
-                    }
-                    finally {
-                        currentExecutingStepId = null;
+                    else {
+                        // Approval Mode path: Render interactive card
+                        renderApprovalCard(requestId, stepId, code, data.instructions || "");
                     }
                 }
                 break;
             case "STEP_SUCCESS":
             case "STEP_FAIL":
-                const isSuccess = type === "STEP_SUCCESS";
-                const message = (data.message ?? msg.message ?? (isSuccess ? "Step succeeded." : "Step failed.")).toString();
                 if (stepId) {
-                    setStepStatus(requestId, stepId, isSuccess ? "success" : "failed");
-                    const li = pendingExecutions.get(stepId);
-                    if (li) {
-                        li.className = isSuccess ? "done" : "failed";
-                        li.textContent = `${isSuccess ? "✔" : "✖"} ${li.textContent}`;
-                        pendingExecutions.delete(stepId);
+                    const isSuccess = type === "STEP_SUCCESS";
+                    const tag = document.getElementById(`statusTag-${requestId}-${stepId}`);
+                    if (tag) {
+                        tag.textContent = isSuccess ? "Success" : "Failed";
+                        tag.className = isSuccess ? "step-status-tag badge badge-primary" : "step-status-tag badge";
                     }
-                }
-                appendLine(isSuccess ? "SUCCESS" : "ERROR", message);
-                break;
-            case "DEBUG_START":
-                if (stepId) {
-                    const attempt = data.attempt ?? 1;
-                    const max = data.max_attempts ?? 2;
-                    appendLine("DEBUG", `Debugging step ${stepId} (attempt ${attempt}/${max})`);
-                    setStepStatus(requestId, stepId, "running");
-                }
-                break;
-            case "DEBUG_REASONING":
-                if (stepId) {
-                    const reason = (data.reasoning ?? "").toString();
-                    const panel = getOrCreateStepPanel(requestId, stepId);
-                    const p = document.createElement("p");
-                    p.className = "debug-reason";
-                    p.textContent = `Debug: ${reason}`;
-                    panel.querySelector(".step-reasoning")?.appendChild(p);
-                }
-                break;
-            case "DEBUG_CODE":
-                if (stepId) {
-                    const code = (data.code ?? "").toString();
-                    const panel = getOrCreateStepPanel(requestId, stepId);
-                    const wrap = panel.querySelector(".step-code-wrap");
-                    const { root } = makeCollapsible("Debug code (click to expand/collapse)", code);
-                    wrap.appendChild(root);
-                }
-                break;
-            case "DEBUG_SUCCESS":
-            case "DEBUG_FAIL":
-            case "DEBUG_ABORT":
-                if (stepId) {
-                    if (type === "DEBUG_SUCCESS")
-                        setStepStatus(requestId, stepId, "success");
-                    if (type === "DEBUG_FAIL" || type === "DEBUG_ABORT")
-                        setStepStatus(requestId, stepId, "failed");
-                    appendLine("DEBUG", `${type}: ${JSON.stringify(data)}`);
-                    const li = pendingExecutions.get(stepId);
-                    if (li) {
-                        if (type === "DEBUG_SUCCESS") {
-                            li.className = "done";
-                            li.textContent = `✔ ${li.textContent}`;
-                        }
-                        else {
-                            li.className = "failed";
-                            li.textContent = `✖ ${li.textContent}`;
-                        }
-                        pendingExecutions.delete(stepId);
+                    const planRowBadge = document.getElementById(`planStepBadge-${stepId}`);
+                    if (planRowBadge) {
+                        planRowBadge.textContent = isSuccess ? "Done" : "Failed";
+                        planRowBadge.className = isSuccess ? "badge badge-primary" : "badge";
                     }
                 }
                 break;
             case "SUMMARY_START":
-                summarySpinnerEl = makeSpinner("Generating summary...");
+                summarySpinnerEl = makeSpinner("Synthesizing final workflow summary...");
                 terminalEl.appendChild(summarySpinnerEl);
                 terminalEl.scrollTop = terminalEl.scrollHeight;
                 break;
             case "SUMMARY_REPORT":
-                completeSpinner(summarySpinnerEl, "Summary ready");
-                appendLine("SUMMARY", "Key Results:");
-                const keyResults = (data.key_results ?? []);
-                for (const k of keyResults) {
-                    appendLine("SUMMARY", `• ${k}`);
+                if (summarySpinnerEl) {
+                    summarySpinnerEl.remove();
+                    summarySpinnerEl = null;
                 }
+                const sumCard = document.createElement("div");
+                sumCard.className = "plan-summary-card";
+                const keyResults = (data.key_results ?? []);
+                sumCard.innerHTML = `
+          <div class="plan-card-header">
+            <span>Workflow Summary</span>
+            <span class="badge badge-primary">${escapeHtml(data.final_outcome || "Complete")}</span>
+          </div>
+          <div style="font-size: 13px; line-height: 1.5; color: var(--text-primary); margin-bottom: 8px;">
+            ${escapeHtml(data.total_summary || "")}
+          </div>
+          ${keyResults.length ? `
+            <div style="font-size: 11.5px; color: var(--text-muted);">
+              <strong>Key Results:</strong>
+              <ul style="margin: 4px 0 0 16px;">
+                ${keyResults.map((k) => `<li>${escapeHtml(k)}</li>`).join("")}
+              </ul>
+            </div>
+          ` : ""}
+        `;
+                terminalEl.appendChild(sumCard);
+                terminalEl.scrollTop = terminalEl.scrollHeight;
                 break;
             case "REQUEST_COMPLETE":
-                completeSpinner(summarySpinnerEl, "Finished");
+                lockSend(false);
                 break;
             default:
-                // appendLine("AGENT", JSON.stringify(msg, null, 2));
                 break;
         }
     };
     socket.onerror = (e) => {
-        appendLine("ERROR", `WebSocket error: ${String(e)}`);
-        statusEl.textContent = "WebSocket error - Check if AI agent server is running";
-        const statusDot = document.querySelector(".status-dot");
-        if (statusDot)
-            statusDot.className = "status-dot disconnected";
+        sidebarStatusDot.className = "status-dot disconnected";
+        sidebarStatusLabel.textContent = "Error";
         lockSend(false);
     };
-    socket.onclose = (ev) => {
-        appendLine("SYSTEM", `Connection closed: ${ev.reason || "Disconnected from AI agent"}`);
-        statusEl.textContent = "Disconnected - Click reconnect to retry";
-        const statusDot = document.querySelector(".status-dot");
-        if (statusDot)
-            statusDot.className = "status-dot disconnected";
+    socket.onclose = () => {
+        sidebarStatusDot.className = "status-dot disconnected";
+        sidebarStatusLabel.textContent = "Disconnected";
         lockSend(false);
     };
 }
-// ---- UI Event Handlers ----
-sendBtn.addEventListener("click", () => {
+// User send handler
+function sendUserCommand() {
     const text = commandInput.value.trim();
     if (!text)
         return;
     if (!socket || socket.readyState !== WebSocket.OPEN) {
-        appendLine("ERROR", "WebSocket is not connected to AI agent.");
+        appendErrorBanner("WebSocket not connected. Please ensure backend server is running on port 8000.");
         return;
     }
-    appendLine("USER", `${currentDir} : ${text}`);
+    appendUserBubble(text);
     socket.send(text);
     commandInput.value = "";
+    commandInput.style.height = "22px";
     lockSend(true);
-});
-commandInput.addEventListener('input', () => {
-    commandInput.style.height = 'auto'; // reset height
-    commandInput.style.height = commandInput.scrollHeight + 'px'; // set new height
-});
+}
+sendBtn.addEventListener("click", sendUserCommand);
 commandInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-        sendBtn.click();
+    if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendUserCommand();
     }
 });
-clearBtn.addEventListener("click", () => {
-    clearBtn.classList.add('clearing');
+commandInput.addEventListener("input", () => {
+    commandInput.style.height = "auto";
+    commandInput.style.height = Math.min(commandInput.scrollHeight, 120) + "px";
+});
+clearSessionBtn.addEventListener("click", () => {
     terminalEl.innerHTML = "";
-    planListEl.innerHTML = "";
-    pendingExecutions.clear();
     stepPanels.clear();
     planningSpinnerEl = null;
     summarySpinnerEl = null;
-    setTimeout(() => {
-        clearBtn.classList.remove('clearing');
-    }, 300); // match animation duration
-    // appendLine("SYSTEM", "Terminal and plan cleared.");
+    sessionAutoApprove = false;
+    updateModeBadge();
 });
-// Sidebar toggle
-sidebarToggle.addEventListener("click", () => {
-    sidebar.classList.toggle("collapsed");
-    const chevron = sidebarToggle.querySelector("svg");
-    if (chevron) {
-        if (sidebar.classList.contains("collapsed")) {
-            chevron.style.transform = "rotate(180deg)";
-        }
-        else {
-            chevron.style.transform = "rotate(0deg)";
-        }
-    }
-});
-// Settings modal handlers
-settingsBtn.addEventListener("click", () => {
-    settingsModal.classList.add("active");
-});
-closeSettings.addEventListener("click", () => {
-    settingsModal.classList.remove("active");
-});
-settingsModal.addEventListener("click", (e) => {
-    if (e.target === settingsModal) {
-        settingsModal.classList.remove("active");
-    }
-});
-// Theme toggle
-themeSelect.addEventListener("change", () => {
-    document.body.setAttribute("data-theme", themeSelect.value);
-    localStorage.setItem("theme", themeSelect.value);
-});
-// Font size control
-fontSizeSlider.addEventListener("input", () => {
-    const size = fontSizeSlider.value + "px";
-    document.documentElement.style.setProperty("--font-size-md", size);
-    fontSizeValue.textContent = size;
-    localStorage.setItem("fontSize", fontSizeSlider.value);
-});
-// Transparency control
-transparencySlider.addEventListener("input", () => {
-    const opacity = parseInt(transparencySlider.value) / 100;
-    document.documentElement.style.setProperty("--bg-primary", `rgba(11, 15, 25, ${opacity})`);
-    document.documentElement.style.setProperty("--bg-secondary", `rgba(15, 20, 30, ${opacity})`);
-    transparencyValue.textContent = transparencySlider.value + "%";
-    localStorage.setItem("transparency", transparencySlider.value);
-});
-closeBtn?.addEventListener("click", () => {
-    window.appAPI.windowControl("close");
-});
-minBtn?.addEventListener("click", () => {
-    window.appAPI.windowControl("minimize");
-});
-maxBtn?.addEventListener("click", () => {
-    window.appAPI.windowControl("maximize");
-});
-// Load saved settings
-function loadSettings() {
-    const savedTheme = localStorage.getItem("theme") || "dark";
-    const savedFontSize = localStorage.getItem("fontSize") || "14";
-    const savedTransparency = localStorage.getItem("transparency") || "85";
-    themeSelect.value = savedTheme;
-    document.body.setAttribute("data-theme", savedTheme);
-    fontSizeSlider.value = savedFontSize;
-    fontSizeValue.textContent = savedFontSize + "px";
-    document.documentElement.style.setProperty("--font-size-md", savedFontSize + "px");
-    transparencySlider.value = savedTransparency;
-    transparencyValue.textContent = savedTransparency + "%";
-    const opacity = parseInt(savedTransparency) / 100;
-    document.documentElement.style.setProperty("--bg-primary", `rgba(11, 15, 25, ${opacity})`);
-    document.documentElement.style.setProperty("--bg-secondary", `rgba(15, 20, 30, ${opacity})`);
-}
-// Connection retry handler
-const connectBtn = document.getElementById("connectBtn");
-connectBtn?.addEventListener("click", () => {
-    connectBtn.classList.add('reconnecting');
-    if (socket && socket.readyState !== WebSocket.CLOSED) {
-        socket.close();
-    }
-    connectWs(WS_URL);
-    setTimeout(() => {
-        connectBtn.classList.remove('reconnecting');
-    }, 3000);
-});
-// Stream output handler
+// Stream output from native shell (realtime live terminal streaming)
 const w = window;
-if (w.appAPI && w.appAPI.terminal && typeof w.appAPI.terminal.onStreamOutput === "function") {
+if (w.appAPI?.terminal?.onStreamOutput) {
     w.appAPI.terminal.onStreamOutput((data) => {
         if (currentRequestId && currentExecutingStepId) {
-            const panel = stepPanels.get(currentRequestId)?.get(currentExecutingStepId);
-            const outPre = panel?.querySelector(`pre.code[data-step-output="${currentRequestId}:${currentExecutingStepId}"]`);
-            if (outPre) {
-                const lines = data.text.split("\n");
-                // Clean output
-                while (lines.length) {
-                    const lastLine = lines[lines.length - 1];
-                    const last = lastLine !== undefined ? lastLine.trim() : "";
-                    if (last === "PROMPT_#END#") {
-                        lines.pop();
-                    }
-                    else if (last.startsWith("_CURRENT_DIR:")) {
-                        currentDir = last.replace("_CURRENT_DIR:", "").trim();
-                        updatePrompt();
-                        lines.pop();
-                    }
-                    else if (last === "") {
-                        lines.pop();
-                    }
-                    else {
-                        break;
-                    }
-                }
-                console.log("---------------------------------");
-                console.log(lines);
-                console.log("---------------------------------");
-                const cleanText = lines.join("\n");
-                console.log("cleanText----", cleanText);
-                // console.log("cleanText----",cleanText)
-                if (cleanText) {
-                    outPre.textContent += cleanText + "\n";
+            const outBox = document.getElementById(`output-${currentRequestId}-${currentExecutingStepId}`);
+            if (outBox && data.text) {
+                const text = data.text.replace("PROMPT_#END#", "").replace(/_CURRENT_DIR:.*\n?/, "");
+                if (text.trim()) {
+                    outBox.style.display = "block";
+                    outBox.textContent += text;
                 }
             }
         }
     });
 }
-// Initialize
-loadSettings();
-connectWs(WS_URL);
+// ============================================================================
+// Settings Page API Operations (Layer 5)
+// ============================================================================
+async function fetchKeys() {
+    const res = await fetch(`${BACKEND_BASE}/keys`);
+    if (!res.ok)
+        throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+}
+async function fetchSettings() {
+    const res = await fetch(`${BACKEND_BASE}/settings`);
+    if (!res.ok)
+        throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+}
+async function renderKeysTable() {
+    try {
+        const keys = await fetchKeys();
+        keysTableBody.innerHTML = "";
+        if (!keys || keys.length === 0) {
+            keysEmptyState.style.display = "flex";
+            return;
+        }
+        keysEmptyState.style.display = "none";
+        keys.forEach((k) => {
+            const tr = document.createElement("tr");
+            // Provider cell with icon
+            const providerIcons = {
+                gemini: "✦",
+                openai: "◈",
+                anthropic: "▲",
+                grok: "✕",
+                openrouter: "⬡",
+            };
+            const hasFailed = k.fail_count > 0;
+            const statusBadgeHtml = !k.enabled
+                ? `<span class="badge">Disabled</span>`
+                : hasFailed
+                    ? `<span class="badge" style="color: #ffb4ab; border-color: rgba(255,180,171,0.4);" title="${escapeHtml(k.last_error || '')}">Failed (${k.fail_count})</span>`
+                    : `<span class="badge badge-active">Ready</span>`;
+            tr.innerHTML = `
+        <td>
+          <div style="display: flex; align-items: center; gap: 6px; font-weight: 500;">
+            <span style="font-size: 13px;">${providerIcons[k.provider] || "●"}</span>
+            <span style="text-transform: capitalize;">${escapeHtml(k.provider)}</span>
+          </div>
+        </td>
+        <td>
+          <div class="key-label-stack">
+            <span class="key-label-text">${escapeHtml(k.label)}</span>
+            <span class="key-masked-text">${escapeHtml(k.masked_key)}</span>
+            ${k.last_error ? `<span class="key-error-hint" title="${escapeHtml(k.last_error)}">${escapeHtml(k.last_error.slice(0, 48))}...</span>` : ""}
+          </div>
+        </td>
+        <td>
+          <span style="font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted);">${escapeHtml(k.model)}</span>
+        </td>
+        <td style="text-align: center;">
+          <span class="badge" style="font-family: var(--font-mono);">${k.priority}</span>
+        </td>
+        <td>
+          ${statusBadgeHtml}
+        </td>
+        <td style="text-align: center;">
+          <label class="switch-control" title="Toggle key enable/disable">
+            <input type="checkbox" ${k.enabled ? "checked" : ""} data-key-toggle="${k.id}">
+            <span class="switch-slider"></span>
+          </label>
+        </td>
+        <td style="text-align: right;">
+          <div style="display: flex; align-items: center; justify-content: flex-end; gap: 6px;">
+            <button class="btn btn-sm" data-key-test="${k.id}">Test</button>
+            <button class="btn btn-sm btn-icon" data-key-delete="${k.id}" title="Delete key">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"></polyline>
+                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+              </svg>
+            </button>
+          </div>
+        </td>
+      `;
+            // Wire Enable/Disable Toggle
+            const toggle = tr.querySelector(`input[data-key-toggle="${k.id}"]`);
+            toggle.addEventListener("change", async () => {
+                try {
+                    await fetch(`${BACKEND_BASE}/keys/${k.id}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ enabled: toggle.checked }),
+                    });
+                    renderKeysTable();
+                }
+                catch (err) {
+                    alert("Failed to update key state");
+                    toggle.checked = !toggle.checked;
+                }
+            });
+            // Wire Test Button
+            const testBtn = tr.querySelector(`button[data-key-test="${k.id}"]`);
+            testBtn.addEventListener("click", async () => {
+                const origText = testBtn.innerHTML;
+                testBtn.disabled = true;
+                testBtn.innerHTML = `
+          <svg class="spinner-icon" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
+          </svg>
+        `;
+                try {
+                    const res = await fetch(`${BACKEND_BASE}/keys/${k.id}/test`, { method: "POST" });
+                    const resData = await res.json();
+                    if (resData.ok) {
+                        testBtn.innerHTML = `<span style="color: #27c93f;">✓ OK</span>`;
+                    }
+                    else {
+                        testBtn.innerHTML = `<span style="color: #ffb4ab;">✕ Fail</span>`;
+                        alert(`Key Test Failed:\n${resData.error}`);
+                    }
+                }
+                catch (err) {
+                    testBtn.innerHTML = `<span style="color: #ffb4ab;">✕ Fail</span>`;
+                    alert(`Test request failed: ${err.message}`);
+                }
+                finally {
+                    setTimeout(() => {
+                        testBtn.disabled = false;
+                        testBtn.innerHTML = origText;
+                        renderKeysTable();
+                    }, 2000);
+                }
+            });
+            // Wire Delete Button
+            const deleteBtn = tr.querySelector(`button[data-key-delete="${k.id}"]`);
+            deleteBtn.addEventListener("click", async () => {
+                if (!confirm(`Delete key "${k.label}"?`))
+                    return;
+                try {
+                    await fetch(`${BACKEND_BASE}/keys/${k.id}`, { method: "DELETE" });
+                    renderKeysTable();
+                }
+                catch (err) {
+                    alert("Failed to delete key: " + err.message);
+                }
+            });
+            keysTableBody.appendChild(tr);
+        });
+    }
+    catch (err) {
+        keysEmptyState.style.display = "flex";
+        keysEmptyState.innerHTML = `<p style="color: #ffb4ab;">Unable to load API keys from backend.</p>`;
+    }
+}
+async function loadSettingsPage() {
+    renderKeysTable();
+    try {
+        const s = await fetchSettings();
+        autoApprove = s.auto_approve;
+        autoApproveToggle.checked = autoApprove;
+        updateModeBadge();
+    }
+    catch (err) {
+        console.error("Failed to fetch settings", err);
+    }
+}
+// Auto-Approve switch handler
+autoApproveToggle.addEventListener("change", async () => {
+    try {
+        const val = autoApproveToggle.checked;
+        await fetch(`${BACKEND_BASE}/settings`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ auto_approve: val }),
+        });
+        autoApprove = val;
+        sessionAutoApprove = false;
+        updateModeBadge();
+    }
+    catch (err) {
+        alert("Failed to update auto-run setting");
+        autoApproveToggle.checked = !autoApproveToggle.checked;
+    }
+});
+// Update default model placeholder when provider changes
+newKeyProvider.addEventListener("change", () => {
+    const provider = newKeyProvider.value;
+    const def = DEFAULT_MODELS[provider] || "gemini-2.5-flash";
+    newKeyModel.value = def;
+});
+// Toggle password visibility
+toggleKeyVisibilityBtn.addEventListener("click", () => {
+    const isPass = newKeyValue.type === "password";
+    newKeyValue.type = isPass ? "text" : "password";
+});
+// Add Key Form Submit
+addKeyForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const provider = newKeyProvider.value;
+    const label = newKeyLabel.value.trim();
+    const apiKey = newKeyValue.value.trim();
+    const model = newKeyModel.value.trim();
+    const priority = parseInt(newKeyPriority.value, 10) || 10;
+    if (!label || !apiKey || !model) {
+        alert("Please fill all fields");
+        return;
+    }
+    addKeyStatusMessage.textContent = "Saving key...";
+    try {
+        const res = await fetch(`${BACKEND_BASE}/keys`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ provider, label, api_key: apiKey, model, priority }),
+        });
+        if (!res.ok) {
+            const errJson = await res.json();
+            throw new Error(errJson.detail || "Server rejected key");
+        }
+        // Clear password field immediately per security rules
+        newKeyValue.value = "";
+        newKeyLabel.value = "";
+        addKeyStatusMessage.textContent = "Key added successfully!";
+        setTimeout(() => {
+            addKeyStatusMessage.textContent = "Stored locally in SQLite";
+        }, 2500);
+        renderKeysTable();
+    }
+    catch (err) {
+        alert("Failed to add key: " + err.message);
+        addKeyStatusMessage.textContent = "Error saving key";
+    }
+});
+refreshSettingsBtn.addEventListener("click", () => {
+    loadSettingsPage();
+});
+// ============================================================================
+// Initialization
+// ============================================================================
+// Initialize default model suggestion on load
+newKeyModel.value = DEFAULT_MODELS[newKeyProvider.value] || "gemini-2.5-flash";
+// Initial load & connection
+loadSettingsPage();
+connectWs();
 //# sourceMappingURL=renderer.js.map

@@ -19,8 +19,7 @@ const createWindow = (): void => {
     resizable: true,      // allow user to resize
     frame: false,
     titleBarStyle: 'hidden',
-    transparent: true, // Enable transparency for futuristic glass effect
-    backgroundColor: '#00000000', // Fully transparent base color
+    backgroundColor: '#09090b',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
     },

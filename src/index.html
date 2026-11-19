@@ -1,165 +1,289 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Futuristic AI Terminal</title>
+  <title>Cogniterm</title>
   <link rel="stylesheet" href="assets/style.css">
 </head>
-
 <body>
-  <!-- Custom macOS-style title bar -->
-  <div class="title-bar">
+  <!-- Window title bar (frameless drag header) -->
+  <header class="title-bar">
     <div class="title-bar-controls">
-      <div class="control-button close"></div>
-      <div class="control-button minimize"></div>
-      <div class="control-button maximize"></div>
+      <button class="window-btn close" id="winCloseBtn" title="Close"></button>
+      <button class="window-btn minimize" id="winMinBtn" title="Minimize"></button>
+      <button class="window-btn maximize" id="winMaxBtn" title="Maximize"></button>
     </div>
-    <div class="title-bar-title">AI Terminal</div>
+    <div class="title-bar-title">
+      <span>Cogniterm</span>
+      <span class="env-tag">/ env: zsh</span>
+    </div>
     <div class="title-bar-actions">
-      <button id="profileBtn" class="icon-btn" title="Profile">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path
-            d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z">
-          </path>
-        </svg>
-      </button>
-      <button id="historyBtn" class="icon-btn" title="History">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 8v4l3 3m6-3c0 5-4 9-9 9s-9-4-9-9 4-9 9-9 9 4 9 9z"></path>
-        </svg>
-      </button>
-      <button id="saveBtn" class="icon-btn" title="Save Session">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M19 21H5V7h14m0-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm-3 2v6h-6V7h6z">
-          </path>
-        </svg>
-      </button>
-      <button id="helpBtn" class="icon-btn" title="Help">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10"></circle>
-          <path
-            d="M12 16v.01M12 13c.64 0 1.2-.36 1.47-.91.34-.69.26-1.53-.22-2.18-.48-.65-1.28-.98-1.98-.98s-1.5.33-1.98.98c-.48.65-.56 1.49-.22 2.18.27.55.83.91 1.47.91z">
-          </path>
-        </svg>
-      </button>
-      <button id="settingsBtn" class="icon-btn" title="Settings">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="3"></circle>
-          <path
-            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
-          </path>
+      <!-- subtle titlebar status or quick actions -->
+      <button class="btn btn-sm" id="quickReconnectBtn" title="Reconnect WebSocket">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
+          <polyline points="1 4 1 10 7 10"></polyline>
+          <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
         </svg>
       </button>
     </div>
-  </div>
+  </header>
 
-  <div class="app-container">
-    <!-- Main terminal area -->
-    <div class="terminal-container">
-      <!-- Status bar -->
-      <div class="status-bar">
-        <div class="status-left">
-          <div class="status-item">
-            <span class="status-dot connected"></span>
-            <span id="status">Initializing...</span>
+  <!-- App Layout -->
+  <div class="app-layout">
+    <!-- Left Navigation Sidebar -->
+    <aside class="app-sidebar">
+      <div class="sidebar-top">
+        <div class="brand-header">
+          <div class="brand-icon">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2">
+              <polyline points="4 17 10 11 4 5"></polyline>
+              <line x1="12" y1="19" x2="20" y2="19"></line>
+            </svg>
           </div>
+          <span class="brand-title">Cogniterm</span>
+          <span class="brand-ver">v2.0</span>
         </div>
-        <div class="status-right">
-          <button id="clearBtn" class="btn-danger">
-            <svg id="clearIcon" width="16" height="16" viewBox="0 0 64 64" fill="none" stroke="currentColor"
-              stroke-width="2">
-              <rect x="16" y="20" width="32" height="32" rx="2" ry="2" fill="none" stroke="currentColor" />
-              <rect id="binLid" x="12" y="16" width="40" height="6" rx="1" ry="1" fill="none" stroke="currentColor" />
-              <line class="debris" x1="24" y1="20" x2="24" y2="10" stroke="currentColor" stroke-width="2" />
-              <line class="debris" x1="32" y1="20" x2="32" y2="8" stroke="currentColor" stroke-width="2" />
-              <line class="debris" x1="40" y1="20" x2="40" y2="12" stroke="currentColor" stroke-width="2" />
+
+        <!-- Navigation Tabs -->
+        <nav class="sidebar-nav">
+          <a class="nav-link active" id="navConsoleBtn" data-view="console">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <polyline points="4 17 10 11 4 5"></polyline>
+              <line x1="12" y1="19" x2="20" y2="19"></line>
             </svg>
-          </button>
-          <button id="connectBtn" class="btn-secondary">
-            <svg id="reconnectIcon" width="16" height="16" viewBox="0 0 64 64" fill="none" stroke="currentColor"
-              stroke-width="2">
-              <path class="arrow" d="M32 8a24 24 0 1 1-17 41" stroke-linecap="round" />
-              <polyline class="arrowhead" points="32,8 32,16 40,16" />
+            <span>Console</span>
+          </a>
+          <a class="nav-link" id="navSettingsBtn" data-view="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
             </svg>
-          </button>
-        </div>
+            <span>Settings</span>
+          </a>
+        </nav>
       </div>
 
-      <!-- Terminal output -->
-      <div class="terminal-wrapper">
-        <div id="terminal" class="terminal"></div>
+      <!-- Bottom Status Card -->
+      <div class="sidebar-footer">
+        <div class="status-row">
+          <span class="status-dot disconnected" id="sidebarStatusDot"></span>
+          <span class="status-label" id="sidebarStatusLabel">Connecting</span>
+        </div>
+        <div class="active-provider-label" id="sidebarActiveProvider">No provider active</div>
+      </div>
+    </aside>
 
-        <!-- Command input area -->
-        <div class="input-area">
-          <div class="prompt">
-            <span id="promptPath" class="prompt-path"></span>
+    <!-- Main Views Area -->
+    <main class="main-view-container">
+
+      <!-- ===================================================================
+           VIEW 1: CONSOLE
+           =================================================================== -->
+      <section class="view-panel active" id="view-console">
+        <!-- Console View Header -->
+        <div class="view-header">
+          <div class="view-title-group">
+            <h1 class="view-title">Console</h1>
+            <div class="badge" id="autoRunBadge">Auto-run active</div>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-sm" id="clearSessionBtn" title="Clear console conversation">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="1 4 1 10 7 10"></polyline>
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+              </svg>
+              <span>New session</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrollable Conversation & Terminal Stream -->
+        <div class="console-body">
+          <div class="terminal-scroll-area" id="terminal">
+            <!-- Messages, plan cards, approval cards, and execution panels appended dynamically -->
+          </div>
+        </div>
+
+        <!-- Bottom Command Input Bar -->
+        <div class="console-input-area">
+          <div class="input-prompt-line">
+            <span class="prompt-dir" id="promptPath">~</span>
             <span class="prompt-symbol">$</span>
           </div>
-          <textarea id="commandInput" class="command-input" placeholder="Enter your command or request..."
-            autocomplete="on" spellcheck="false" rows="1"></textarea>
-          <button id="sendBtn" class="send-btn">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="22" y1="2" x2="11" y2="13"></line>
-              <polygon points="22,2 15,22 11,13 2,9 22,2"></polygon>
-            </svg>
-          </button>
+          <div class="input-box-wrapper">
+            <textarea id="commandInput" class="console-textarea" placeholder="Enter request or shell task (e.g. 'scan local network for active hosts')..." rows="1" spellcheck="false"></textarea>
+            <button id="sendBtn" class="btn btn-primary btn-sm" title="Send to agent">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+              </svg>
+            </button>
+          </div>
         </div>
-      </div>
-    </div>
+      </section>
 
-    <!-- Plan sidebar -->
-    <div class="sidebar collapsed" id="sidebar">
-      <div class="sidebar-header">
-        <h3>Execution Plan</h3>
-        <button id="sidebarToggle" class="icon-btn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="15,18 9,12 15,6"></polyline>
-          </svg>
-        </button>
-      </div>
-      <div class="sidebar-content">
-        <ul id="plan-list" class="plan-list"></ul>
-      </div>
-    </div>
-  </div>
+      <!-- ===================================================================
+           VIEW 2: SETTINGS
+           =================================================================== -->
+      <section class="view-panel" id="view-settings">
+        <!-- Settings View Header -->
+        <div class="view-header">
+          <div class="view-title-group">
+            <h1 class="view-title">Settings</h1>
+            <span class="badge">/ config.json</span>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-sm" id="refreshSettingsBtn">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="1 4 1 10 7 10"></polyline>
+                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+              </svg>
+              <span>Refresh</span>
+            </button>
+          </div>
+        </div>
 
-  <!-- Settings Modal -->
-  <div id="settingsModal" class="modal">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h2>Settings</h2>
-        <button id="closeSettings" class="icon-btn">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
-      </div>
-      <div class="modal-body">
-        <div class="setting-item">
-          <label>Theme</label>
-          <select id="themeSelect">
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
-          </select>
+        <!-- Scrollable Settings Content -->
+        <div class="settings-scroll-area">
+          <div class="settings-container">
+
+            <!-- Card 1: API Keys Table -->
+            <div class="setting-card">
+              <div class="setting-card-header">
+                <div>
+                  <h2 class="setting-card-title">API Keys</h2>
+                  <p class="setting-card-subtitle">Keys are tried in priority order. If one fails, Cogniterm fails over automatically.</p>
+                </div>
+                <span class="badge badge-active" id="failoverIndicatorBadge">● Failover Active</span>
+              </div>
+
+              <div id="keysTableWrapper" style="overflow-x: auto;">
+                <table class="keys-table" id="keysTable">
+                  <thead>
+                    <tr>
+                      <th style="width: 130px;">Provider</th>
+                      <th>Label & Key</th>
+                      <th style="width: 170px;">Model</th>
+                      <th style="width: 70px; text-align: center;">Priority</th>
+                      <th style="width: 100px;">Status</th>
+                      <th style="width: 70px; text-align: center;">Enabled</th>
+                      <th style="width: 110px; text-align: right;">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="keysTableBody">
+                    <!-- Populated dynamically -->
+                  </tbody>
+                </table>
+              </div>
+
+              <!-- Friendly Empty State -->
+              <div class="empty-state" id="keysEmptyState" style="display: none;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M21 2l-2 2m-1.5 1.5L14 9l-1.5-1.5M3 21l9-9m3.5-3.5L21 2"></path>
+                  <circle cx="7.5" cy="16.5" r="4.5"></circle>
+                </svg>
+                <p>No API keys registered yet. Add one below to enable LLM agents.</p>
+              </div>
+            </div>
+
+            <!-- Card 2: Add API Key Form -->
+            <div class="setting-card">
+              <div class="setting-card-header">
+                <div>
+                  <h2 class="setting-card-title">Add API key</h2>
+                  <p class="setting-card-subtitle">Register a new provider credential to the failover chain.</p>
+                </div>
+              </div>
+
+              <form id="addKeyForm">
+                <div class="form-grid">
+                  <!-- Provider Dropdown -->
+                  <div class="form-group">
+                    <label class="form-label">Provider</label>
+                    <select class="form-select" id="newKeyProvider">
+                      <option value="gemini">Google Gemini</option>
+                      <option value="openai">OpenAI</option>
+                      <option value="anthropic">Anthropic</option>
+                      <option value="grok">xAI Grok</option>
+                      <option value="openrouter">OpenRouter</option>
+                    </select>
+                  </div>
+
+                  <!-- Label Input -->
+                  <div class="form-group">
+                    <label class="form-label">Label</label>
+                    <input class="form-input" id="newKeyLabel" type="text" placeholder="e.g. Gemini Primary" required>
+                  </div>
+
+                  <!-- API Key Password Field with Toggle -->
+                  <div class="form-group">
+                    <label class="form-label">API Key Secret</label>
+                    <div class="password-input-wrap">
+                      <input class="form-input" id="newKeyValue" type="password" placeholder="AIza... or sk-..." autocomplete="off" required>
+                      <button type="button" class="visibility-btn" id="toggleKeyVisibilityBtn" title="Toggle visibility">
+                        <svg id="keyEyeSvg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                          <circle cx="12" cy="12" r="3"></circle>
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Model Input (auto-filled suggestion, editable) -->
+                  <div class="form-group">
+                    <label class="form-label">Model Identifier</label>
+                    <input class="form-input" id="newKeyModel" type="text" placeholder="gemini-2.5-flash" required>
+                  </div>
+
+                  <!-- Priority Input -->
+                  <div class="form-group">
+                    <label class="form-label">Failover Priority</label>
+                    <input class="form-input" id="newKeyPriority" type="number" min="1" max="999" value="10" required>
+                    <span style="font-size: 11px; color: var(--text-dim); margin-top: 2px;">Lower number executes first</span>
+                  </div>
+                </div>
+
+                <div class="form-footer">
+                  <span style="font-size: 11px; color: var(--text-dim);" id="addKeyStatusMessage">Stored locally in SQLite</span>
+                  <button type="submit" class="btn btn-primary" id="addKeySubmitBtn">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                      <line x1="12" y1="5" x2="12" y2="19"></line>
+                      <line x1="5" y1="12" x2="19" y2="12"></line>
+                    </svg>
+                    <span>Add key</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Card 3: Execution Settings -->
+            <div class="setting-card">
+              <div style="display: flex; align-items: center; justify-content: space-between;">
+                <div>
+                  <div style="display: flex; align-items: center; gap: 8px;">
+                    <h2 class="setting-card-title">Auto-run commands</h2>
+                    <span class="badge">Safety</span>
+                  </div>
+                  <p class="setting-card-subtitle" style="margin-top: 4px;">
+                    When off, you approve each terminal command before it runs. Recommended for live systems.
+                  </p>
+                </div>
+                <!-- Toggle switch -->
+                <label class="switch-control" title="Toggle auto-run commands">
+                  <input type="checkbox" id="autoApproveToggle">
+                  <span class="switch-slider"></span>
+                </label>
+              </div>
+            </div>
+
+          </div>
         </div>
-        <div class="setting-item">
-          <label>Font Size</label>
-          <input type="range" id="fontSizeSlider" min="12" max="18" value="14">
-          <span id="fontSizeValue">14px</span>
-        </div>
-        <div class="setting-item">
-          <label>Transparency</label>
-          <input type="range" id="transparencySlider" min="70" max="100" value="85">
-          <span id="transparencyValue">85%</span>
-        </div>
-      </div>
-    </div>
+      </section>
+
+    </main>
   </div>
 
   <script src="renderer.js"></script>
 </body>
-
 </html>

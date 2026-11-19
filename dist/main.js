@@ -45,12 +45,16 @@ const ansi_up_1 = __importDefault(require("ansi-up"));
 const createWindow = () => {
     // Create the browser window.
     const win = new electron_1.BrowserWindow({
-        width: 800,
+        width: 900,
         height: 1000,
+        minWidth: 900, // minimum resizable width
+        minHeight: 600, // minimum resizable height
+        maxWidth: 1920, // optional maximum width
+        maxHeight: 1080, // optional maximum height
+        resizable: true, // allow user to resize
         frame: false,
         titleBarStyle: 'hidden',
-        transparent: true, // Enable transparency for futuristic glass effect
-        backgroundColor: '#00000000', // Fully transparent base color
+        backgroundColor: '#09090b',
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
         },
@@ -159,7 +163,8 @@ const createWindow = () => {
         }
     });
     // Load the index.html file into the window.
-    win.loadFile('index.html');
+    const indexPath = path.join(__dirname, 'index.html');
+    win.loadFile(indexPath);
     // Clean up shell on window close
     win.on('closed', () => {
         const senderId = win.webContents.id;
