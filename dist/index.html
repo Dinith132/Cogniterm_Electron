@@ -6,6 +6,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cogniterm</title>
   <link rel="stylesheet" href="assets/style.css">
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem("cogniterm-ui-scale");
+        var n = parseFloat(raw || "");
+        if (!isFinite(n)) n = 1;
+        n = Math.min(1.6, Math.max(0.8, Math.round(n * 20) / 20));
+        document.documentElement.style.setProperty("--ui-scale", String(n));
+      } catch (e) {}
+    })();
+  </script>
 </head>
 
 <body>
@@ -49,17 +60,23 @@
   <!-- App Layout -->
   <div class="app-layout">
     <!-- Left Navigation Sidebar -->
-    <aside class="app-sidebar">
+    <aside class="app-sidebar" id="appSidebar">
       <div class="sidebar-top">
         <div class="brand-header">
-          <div class="brand-icon">
+          <button type="button" class="brand-icon" id="brandLogoBtn" title="Cogniterm" aria-label="Cogniterm">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2">
               <polyline points="4 17 10 11 4 5"></polyline>
               <line x1="12" y1="19" x2="20" y2="19"></line>
             </svg>
-          </div>
+          </button>
           <span class="brand-title">Cogniterm</span>
           <span class="brand-ver">v2.0</span>
+          <button type="button" class="btn btn-sm btn-icon sidebar-collapse-btn" id="collapseSidebarBtn"
+            title="Minimize sidebar" aria-label="Minimize sidebar">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
         </div>
 
         <!-- Navigation Tabs -->
@@ -89,6 +106,7 @@
           <span class="status-dot disconnected" id="sidebarStatusDot"></span>
           <span class="status-label" id="sidebarStatusLabel">Connecting</span>
         </div>
+        <div class="ws-endpoint" id="sidebarWsEndpoint" title="WebSocket endpoint">Checking endpoint…</div>
         <div class="active-provider-label" id="sidebarActiveProvider">No provider active</div>
       </div>
     </aside>
@@ -117,8 +135,10 @@
             </button>
             <button type="button" class="btn btn-sm" id="clearSessionBtn" title="Clear console conversation">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
-                <polyline points="1 4 1 10 7 10"></polyline>
-                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="12" y1="18" x2="12" y2="12"></line>
+                <line x1="9" y1="15" x2="15" y2="15"></line>
               </svg>
               <span>New session</span>
             </button>
@@ -230,13 +250,38 @@
         <div class="settings-scroll-area">
           <div class="settings-container">
 
+            <!-- Card: Display size (local preference) -->
+            <div class="setting-card">
+              <div class="setting-card-header">
+                <div>
+                  <h2 class="setting-card-title">Display size</h2>
+                  <p class="setting-card-subtitle">Scales the prompt, console, and the rest of the screen. Saved on this device.</p>
+                </div>
+                <span class="badge" id="displaySizeBadge">100%</span>
+              </div>
+
+              <div class="scale-control">
+                <div class="scale-slider-row">
+                  <span class="scale-bound">80%</span>
+                  <input type="range" class="scale-slider" id="displaySizeSlider" min="80" max="160" step="5" value="100"
+                    aria-label="Display size" aria-valuemin="80" aria-valuemax="160" aria-valuenow="100">
+                  <span class="scale-bound">160%</span>
+                </div>
+                <div class="scale-presets" id="displaySizePresets">
+                  <button type="button" class="btn btn-sm scale-preset" data-scale="100">Default</button>
+                  <button type="button" class="btn btn-sm scale-preset" data-scale="115">Large</button>
+                  <button type="button" class="btn btn-sm scale-preset" data-scale="130">Larger</button>
+                  <button type="button" class="btn btn-sm scale-preset" data-scale="150">Extra large</button>
+                </div>
+              </div>
+            </div>
+
             <!-- Card 1: API Keys Table -->
             <div class="setting-card">
               <div class="setting-card-header">
                 <div>
                   <h2 class="setting-card-title">API Keys</h2>
-                  <p class="setting-card-subtitle">Keys are tried in priority order. If one fails, Cogniterm fails over
-                    automatically.</p>
+                  <p class="setting-card-subtitle">Drag a row to set failover order. The top key is tried first. Edit a row to change its label, model, or secret.</p>
                 </div>
                 <span class="badge badge-active" id="failoverIndicatorBadge">● Failover Active</span>
               </div>
@@ -245,13 +290,14 @@
                 <table class="keys-table" id="keysTable">
                   <thead>
                     <tr>
+                      <th style="width: 36px;"></th>
                       <th style="width: 130px;">Provider</th>
                       <th>Label &amp; Key</th>
                       <th style="width: 170px;">Model</th>
                       <th style="width: 70px; text-align: center;">Priority</th>
                       <th style="width: 100px;">Status</th>
                       <th style="width: 70px; text-align: center;">Enabled</th>
-                      <th style="width: 110px; text-align: right;">Actions</th>
+                      <th style="width: 168px; text-align: right;">Actions</th>
                     </tr>
                   </thead>
                   <tbody id="keysTableBody">
@@ -289,7 +335,9 @@
                       <option value="anthropic">Anthropic</option>
                       <option value="grok">xAI Grok</option>
                       <option value="openrouter">OpenRouter</option>
+                      <option value="llamacpp">llama.cpp (local)</option>
                     </select>
+                    <span class="form-hint" id="newKeyProviderHint" hidden>llama-server at http://127.0.0.1:8080/v1. Use any secret unless you started it with --api-key. Model must match --alias.</span>
                   </div>
 
                   <div class="form-group">

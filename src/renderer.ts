@@ -16,8 +16,12 @@ const viewSettings = document.getElementById("view-settings") as HTMLElement;
 
 const sidebarStatusDot = document.getElementById("sidebarStatusDot") as HTMLElement;
 const sidebarStatusLabel = document.getElementById("sidebarStatusLabel") as HTMLElement;
+const sidebarWsEndpoint = document.getElementById("sidebarWsEndpoint") as HTMLElement | null;
 const sidebarActiveProvider = document.getElementById("sidebarActiveProvider") as HTMLElement;
 
+const appSidebar = document.getElementById("appSidebar") as HTMLElement | null;
+const brandLogoBtn = document.getElementById("brandLogoBtn") as HTMLButtonElement | null;
+const collapseSidebarBtn = document.getElementById("collapseSidebarBtn") as HTMLButtonElement | null;
 const winCloseBtn = document.getElementById("winCloseBtn") as HTMLButtonElement | null;
 const winMinBtn = document.getElementById("winMinBtn") as HTMLButtonElement | null;
 const winMaxBtn = document.getElementById("winMaxBtn") as HTMLButtonElement | null;
@@ -52,9 +56,13 @@ const refreshSettingsBtn = document.getElementById("refreshSettingsBtn") as HTML
 const keysTableBody = document.getElementById("keysTableBody") as HTMLTableSectionElement;
 const keysEmptyState = document.getElementById("keysEmptyState") as HTMLDivElement;
 const autoApproveToggle = document.getElementById("autoApproveToggle") as HTMLInputElement;
+const displaySizeSlider = document.getElementById("displaySizeSlider") as HTMLInputElement | null;
+const displaySizeBadge = document.getElementById("displaySizeBadge") as HTMLSpanElement | null;
+const displaySizePresets = document.getElementById("displaySizePresets") as HTMLDivElement | null;
 
 const addKeyForm = document.getElementById("addKeyForm") as HTMLFormElement;
 const newKeyProvider = document.getElementById("newKeyProvider") as HTMLSelectElement;
+const newKeyProviderHint = document.getElementById("newKeyProviderHint") as HTMLElement | null;
 const newKeyLabel = document.getElementById("newKeyLabel") as HTMLInputElement;
 const newKeyValue = document.getElementById("newKeyValue") as HTMLInputElement;
 const newKeyModel = document.getElementById("newKeyModel") as HTMLInputElement;
@@ -116,6 +124,11 @@ interface ClassifiedError {
 
 // --- Storage Keys ---
 const THEME_STORAGE_KEY = "cogniterm-theme";
+const SIDEBAR_COLLAPSED_KEY = "cogniterm-sidebar-collapsed";
+const UI_SCALE_STORAGE_KEY = "cogniterm-ui-scale";
+const UI_SCALE_MIN = 0.8;
+const UI_SCALE_MAX = 1.6;
+const UI_SCALE_DEFAULT = 1;
 const PROGRESS_COLLAPSED_KEY = "cogniterm-progress-collapsed";
 const HIDE_COMMANDS_KEY = "cogniterm-hide-commands";
 
@@ -141,6 +154,7 @@ const DEFAULT_MODELS: Record<string, string> = {
   anthropic: "claude-3-5-haiku-20241022",
   grok: "grok-beta",
   openrouter: "openai/gpt-4o-mini",
+  llamacpp: "qwen2.5-coder",
 };
 
 // ============================================================================
@@ -194,6 +208,62 @@ themeToggleBtn?.addEventListener("click", () => {
 });
 
 initTheme();
+
+// ============================================================================
+// Display size (prompt + screen scale)
+// ============================================================================
+
+function clampUiScale(value: number): number {
+  if (!Number.isFinite(value)) return UI_SCALE_DEFAULT;
+  const stepped = Math.round(value * 20) / 20;
+  return Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, stepped));
+}
+
+function readSavedUiScale(): number {
+  const raw = safeStorageGet(UI_SCALE_STORAGE_KEY);
+  const parsed = raw === null ? NaN : parseFloat(raw);
+  return clampUiScale(parsed);
+}
+
+function applyDisplayScale(scale: number) {
+  const factor = clampUiScale(scale);
+  document.documentElement.style.setProperty("--ui-scale", String(factor));
+  const percent = Math.round(factor * 100);
+
+  if (displaySizeSlider) {
+    displaySizeSlider.value = String(percent);
+    displaySizeSlider.setAttribute("aria-valuenow", String(percent));
+  }
+  if (displaySizeBadge) {
+    displaySizeBadge.textContent = `${percent}%`;
+  }
+  displaySizePresets?.querySelectorAll<HTMLButtonElement>(".scale-preset").forEach((btn) => {
+    const preset = parseInt(btn.dataset.scale || "", 10);
+    btn.classList.toggle("is-active", preset === percent);
+  });
+}
+
+function setDisplayScale(scale: number) {
+  const factor = clampUiScale(scale);
+  applyDisplayScale(factor);
+  safeStorageSet(UI_SCALE_STORAGE_KEY, String(factor));
+}
+
+displaySizeSlider?.addEventListener("input", () => {
+  if (!displaySizeSlider) return;
+  const percent = parseInt(displaySizeSlider.value, 10);
+  setDisplayScale(percent / 100);
+});
+
+displaySizePresets?.addEventListener("click", (event) => {
+  const target = (event.target as HTMLElement | null)?.closest(".scale-preset") as HTMLButtonElement | null;
+  if (!target) return;
+  const percent = parseInt(target.dataset.scale || "", 10);
+  if (!Number.isFinite(percent)) return;
+  setDisplayScale(percent / 100);
+});
+
+applyDisplayScale(readSavedUiScale());
 
 // ============================================================================
 // Smart Auto-Scroll Helper
@@ -467,6 +537,24 @@ winMaxBtn?.addEventListener("click", (e) => {
   e.stopPropagation();
   sendWindowControl("maximize");
 });
+
+let sidebarCollapsed = false;
+
+function setSidebarCollapsed(collapsed: boolean) {
+  sidebarCollapsed = collapsed;
+  appSidebar?.classList.toggle("is-collapsed", collapsed);
+  if (brandLogoBtn) {
+    brandLogoBtn.title = collapsed ? "Show sidebar" : "Cogniterm";
+    brandLogoBtn.setAttribute("aria-label", collapsed ? "Show sidebar" : "Cogniterm");
+  }
+  safeStorageSet(SIDEBAR_COLLAPSED_KEY, String(collapsed));
+}
+
+collapseSidebarBtn?.addEventListener("click", () => setSidebarCollapsed(true));
+brandLogoBtn?.addEventListener("click", () => {
+  if (sidebarCollapsed) setSidebarCollapsed(false);
+});
+setSidebarCollapsed(safeStorageGet(SIDEBAR_COLLAPSED_KEY) === "true");
 
 quickReconnectBtn?.addEventListener("click", () => {
   if (socket && socket.readyState !== WebSocket.CLOSED) {
@@ -1235,15 +1323,33 @@ function renderApprovalCard(
 // WebSocket Connection & Dispatcher
 // ============================================================================
 
+type WsConnectionState = "connecting" | "connected" | "disconnected" | "error";
+
+function setConnectionStatus(state: WsConnectionState) {
+  const labels: Record<WsConnectionState, string> = {
+    connecting: "Connecting",
+    connected: "Connected",
+    disconnected: "Disconnected",
+    error: "Connection error",
+  };
+  sidebarStatusDot.className = state === "connected" ? "status-dot connected" : "status-dot disconnected";
+  sidebarStatusLabel.textContent = labels[state];
+  if (sidebarWsEndpoint) {
+    sidebarWsEndpoint.textContent = WS_URL;
+    sidebarWsEndpoint.classList.toggle("is-connected", state === "connected");
+    sidebarWsEndpoint.title = state === "connected"
+      ? `Connected to ${WS_URL}`
+      : `Not connected to ${WS_URL}`;
+  }
+}
+
 function connectWs() {
-  sidebarStatusDot.className = "status-dot disconnected";
-  sidebarStatusLabel.textContent = "Connecting";
+  setConnectionStatus("connecting");
 
   socket = new WebSocket(WS_URL);
 
   socket.onopen = async () => {
-    sidebarStatusDot.className = "status-dot connected";
-    sidebarStatusLabel.textContent = "Connected";
+    setConnectionStatus("connected");
 
     try {
       const out = await runLocalCommand("pwd");
@@ -1576,15 +1682,13 @@ function connectWs() {
   };
 
   socket.onerror = () => {
-    sidebarStatusDot.className = "status-dot disconnected";
-    sidebarStatusLabel.textContent = "Error";
+    setConnectionStatus("error");
     lockSend(false);
     setWorkingState(null);
   };
 
   socket.onclose = () => {
-    sidebarStatusDot.className = "status-dot disconnected";
-    sidebarStatusLabel.textContent = "Disconnected";
+    setConnectionStatus("disconnected");
     lockSend(false);
     setWorkingState(null);
   };
@@ -1683,6 +1787,55 @@ async function fetchSettings(): Promise<SettingsData> {
   return await res.json();
 }
 
+let editingKeyId: number | null = null;
+let keyDragCommitted = false;
+
+function keyRowOrder(): number[] {
+  return Array.from(keysTableBody.querySelectorAll<HTMLTableRowElement>("tr[data-key-id]"))
+    .map((row) => Number(row.dataset.keyId))
+    .filter((id) => Number.isFinite(id));
+}
+
+async function persistKeyOrder() {
+  const ids = keyRowOrder();
+  if (!ids.length) return;
+  try {
+    const res = await fetch(`${BACKEND_BASE}/keys/order`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    });
+    if (!res.ok) {
+      const errJson = await res.json().catch(() => ({}));
+      const detail = typeof errJson.detail === "string" ? errJson.detail : "Could not save the new order";
+      throw new Error(detail);
+    }
+    showToast("Priority updated");
+    editingKeyId = null;
+    renderKeysTable();
+  } catch (err: any) {
+    showErrorModal(err?.message || "Could not save the new order", "Reorder failed");
+    renderKeysTable();
+  }
+}
+
+keysTableBody.addEventListener("dragover", (event) => {
+  const dragging = keysTableBody.querySelector("tr.is-dragging");
+  if (!dragging) return;
+  event.preventDefault();
+  const target = (event.target as HTMLElement).closest("tr");
+  if (!target || target === dragging || target.parentElement !== keysTableBody) return;
+  const rect = target.getBoundingClientRect();
+  const placeAfter = event.clientY > rect.top + rect.height / 2;
+  keysTableBody.insertBefore(dragging, placeAfter ? target.nextSibling : target);
+});
+
+keysTableBody.addEventListener("drop", (event) => {
+  if (!keysTableBody.querySelector("tr.is-dragging")) return;
+  event.preventDefault();
+  keyDragCommitted = true;
+});
+
 async function renderKeysTable() {
   try {
     const keys = await fetchKeys();
@@ -1701,10 +1854,13 @@ async function renderKeysTable() {
       anthropic: "▲",
       grok: "✕",
       openrouter: "⬡",
+      llamacpp: "⌂",
     };
 
     keys.forEach((k) => {
       const tr = document.createElement("tr");
+      tr.dataset.keyId = String(k.id);
+      const editing = editingKeyId === k.id;
       const hasFailed = k.fail_count > 0;
       const statusBadgeHtml = !k.enabled
         ? `<span class="badge">Disabled</span>`
@@ -1714,20 +1870,37 @@ async function renderKeysTable() {
 
       tr.innerHTML = `
         <td>
+          <span class="key-drag-handle" draggable="true" title="Drag to change priority" aria-label="Drag to change priority">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="9" cy="7" r="1"></circle>
+              <circle cx="15" cy="7" r="1"></circle>
+              <circle cx="9" cy="12" r="1"></circle>
+              <circle cx="15" cy="12" r="1"></circle>
+              <circle cx="9" cy="17" r="1"></circle>
+              <circle cx="15" cy="17" r="1"></circle>
+            </svg>
+          </span>
+        </td>
+        <td>
           <div style="display: flex; align-items: center; gap: 6px; font-weight: 500;">
             <span style="font-size: 13px;">${providerIcons[k.provider] || "●"}</span>
             <span style="text-transform: capitalize;">${escapeHtml(k.provider)}</span>
           </div>
         </td>
         <td>
-          <div class="key-label-stack">
+          ${editing
+            ? `<input class="key-edit-input" data-edit-label value="${escapeHtml(k.label)}" aria-label="Label">
+               <input class="key-edit-input" data-edit-secret type="password" placeholder="New secret, or leave blank" autocomplete="off" aria-label="New API key secret">`
+            : `<div class="key-label-stack">
             <span class="key-label-text">${escapeHtml(k.label)}</span>
             <span class="key-masked-text">${escapeHtml(k.masked_key)}</span>
             ${k.last_error ? `<span class="key-error-hint" title="${escapeHtml(k.last_error)}">${escapeHtml(k.last_error.slice(0, 48))}...</span>` : ""}
-          </div>
+          </div>`}
         </td>
         <td>
-          <span style="font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted);">${escapeHtml(k.model)}</span>
+          ${editing
+            ? `<input class="key-edit-input" data-edit-model value="${escapeHtml(k.model)}" aria-label="Model">`
+            : `<span style="font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted);">${escapeHtml(k.model)}</span>`}
         </td>
         <td style="text-align: center;">
           <span class="badge" style="font-family: var(--font-mono);">${k.priority}</span>
@@ -1743,16 +1916,39 @@ async function renderKeysTable() {
         </td>
         <td style="text-align: right;">
           <div style="display: flex; align-items: center; justify-content: flex-end; gap: 6px;">
-            <button type="button" class="btn btn-sm" data-key-test="${k.id}">Test</button>
-            <button type="button" class="btn btn-sm btn-icon" data-key-delete="${k.id}" title="Delete key">
+            ${editing
+              ? `<button type="button" class="btn btn-primary btn-sm" data-key-save="${k.id}">Save</button>
+                 <button type="button" class="btn btn-sm" data-key-cancel="${k.id}">Cancel</button>`
+              : `<button type="button" class="btn btn-sm" data-key-edit="${k.id}">Edit</button>
+                 <button type="button" class="btn btn-sm" data-key-test="${k.id}">Test</button>
+                 <button type="button" class="btn btn-sm btn-icon" data-key-delete="${k.id}" title="Delete key">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="3 6 5 6 21 6"></polyline>
                 <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
               </svg>
-            </button>
+            </button>`}
           </div>
         </td>
       `;
+
+      const handle = tr.querySelector(".key-drag-handle") as HTMLElement | null;
+      handle?.addEventListener("dragstart", (event) => {
+        if (editingKeyId !== null) {
+          event.preventDefault();
+          return;
+        }
+        keyDragCommitted = false;
+        tr.classList.add("is-dragging");
+        event.dataTransfer?.setData("text/plain", String(k.id));
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+      });
+      handle?.addEventListener("dragend", () => {
+        tr.classList.remove("is-dragging");
+        if (keyDragCommitted) {
+          keyDragCommitted = false;
+          void persistKeyOrder();
+        }
+      });
 
       const toggle = tr.querySelector(`input[data-key-toggle="${k.id}"]`) as HTMLInputElement;
       toggle.addEventListener("change", async () => {
@@ -1769,8 +1965,54 @@ async function renderKeysTable() {
         }
       });
 
-      const testBtn = tr.querySelector(`button[data-key-test="${k.id}"]`) as HTMLButtonElement;
-      testBtn.addEventListener("click", async () => {
+      const editBtn = tr.querySelector(`button[data-key-edit="${k.id}"]`) as HTMLButtonElement | null;
+      editBtn?.addEventListener("click", () => {
+        editingKeyId = k.id;
+        renderKeysTable();
+      });
+
+      const cancelBtn = tr.querySelector(`button[data-key-cancel="${k.id}"]`) as HTMLButtonElement | null;
+      cancelBtn?.addEventListener("click", () => {
+        editingKeyId = null;
+        renderKeysTable();
+      });
+
+      const saveBtn = tr.querySelector(`button[data-key-save="${k.id}"]`) as HTMLButtonElement | null;
+      saveBtn?.addEventListener("click", async () => {
+        if (!saveBtn) return;
+        const label = (tr.querySelector("[data-edit-label]") as HTMLInputElement | null)?.value.trim() || "";
+        const model = (tr.querySelector("[data-edit-model]") as HTMLInputElement | null)?.value.trim() || "";
+        const secret = (tr.querySelector("[data-edit-secret]") as HTMLInputElement | null)?.value.trim() || "";
+        if (!label || !model) {
+          showErrorModal("Label and model are required.", "Missing fields");
+          return;
+        }
+        const body: { label: string; model: string; api_key?: string } = { label, model };
+        if (secret) body.api_key = secret;
+        saveBtn.disabled = true;
+        try {
+          const res = await fetch(`${BACKEND_BASE}/keys/${k.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            const detail = typeof errJson.detail === "string" ? errJson.detail : "Server rejected the update";
+            throw new Error(detail);
+          }
+          editingKeyId = null;
+          showToast(`Updated "${label}"`);
+          renderKeysTable();
+        } catch (err: any) {
+          showErrorModal(err?.message || "Failed to update key", "Update failed");
+          saveBtn.disabled = false;
+        }
+      });
+
+      const testBtn = tr.querySelector(`button[data-key-test="${k.id}"]`) as HTMLButtonElement | null;
+      testBtn?.addEventListener("click", async () => {
+        if (!testBtn) return;
         const origText = testBtn.innerHTML;
         testBtn.disabled = true;
         testBtn.innerHTML = `
@@ -1801,8 +2043,8 @@ async function renderKeysTable() {
         }
       });
 
-      const deleteBtn = tr.querySelector(`button[data-key-delete="${k.id}"]`) as HTMLButtonElement;
-      deleteBtn.addEventListener("click", async () => {
+      const deleteBtn = tr.querySelector(`button[data-key-delete="${k.id}"]`) as HTMLButtonElement | null;
+      deleteBtn?.addEventListener("click", async () => {
         const confirmed = await showConfirmModal(
           "Delete API key",
           `Remove "${k.label}" (${k.provider}) from the failover chain?`,
@@ -1858,9 +2100,16 @@ autoApproveToggle.addEventListener("change", async () => {
   }
 });
 
-newKeyProvider.addEventListener("change", () => {
-  const provider = newKeyProvider.value;
+function syncProviderForm(provider: string) {
   newKeyModel.value = DEFAULT_MODELS[provider] || "gemini-2.5-flash";
+  const local = provider === "llamacpp";
+  if (newKeyProviderHint) newKeyProviderHint.hidden = !local;
+  newKeyValue.placeholder = local ? "local" : "AIza... or sk-...";
+  newKeyModel.placeholder = local ? "qwen2.5-coder" : "gemini-2.5-flash";
+}
+
+newKeyProvider.addEventListener("change", () => {
+  syncProviderForm(newKeyProvider.value);
 });
 
 toggleKeyVisibilityBtn.addEventListener("click", () => {
@@ -1918,6 +2167,6 @@ refreshSettingsBtn.addEventListener("click", () => {
 // Initialization
 // ============================================================================
 
-newKeyModel.value = DEFAULT_MODELS[newKeyProvider.value] || "gemini-2.5-flash";
+syncProviderForm(newKeyProvider.value);
 loadSettingsPage();
 connectWs();

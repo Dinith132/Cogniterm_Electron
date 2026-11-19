@@ -56,6 +56,9 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
 
+  /* UI scale: 1 = 100%. Applied on body so the prompt and screen grow together. */
+  --ui-scale: 1;
+
   /* Radius & Blur */
   --radius-sm: 4px;
   --radius-md: 6px;
@@ -148,6 +151,11 @@ body {
   letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   user-select: none;
+}
+
+/* Chromium resolves percentage sizes against the zoomed box, so width stays 100%. */
+body {
+  zoom: var(--ui-scale);
 }
 
 input,
@@ -299,6 +307,7 @@ button {
 .app-sidebar {
   width: 210px;
   flex-shrink: 0;
+  transition: width 0.16s ease;
   background-color: var(--glass-sidebar);
   backdrop-filter: var(--blur-lg);
   -webkit-backdrop-filter: var(--blur-lg);
@@ -329,12 +338,45 @@ button {
   width: 22px;
   height: 22px;
   border-radius: var(--radius-sm);
+  border: none;
+  padding: 0;
   background: var(--text-primary);
   color: var(--text-inverse);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  cursor: default;
+}
+
+.sidebar-collapse-btn {
+  flex-shrink: 0;
+}
+
+.app-sidebar.is-collapsed {
+  width: 52px;
+  padding: 12px 8px;
+  align-items: center;
+}
+
+.app-sidebar.is-collapsed .sidebar-nav,
+.app-sidebar.is-collapsed .sidebar-footer,
+.app-sidebar.is-collapsed .brand-title,
+.app-sidebar.is-collapsed .brand-ver,
+.app-sidebar.is-collapsed .sidebar-collapse-btn {
+  display: none;
+}
+
+.app-sidebar.is-collapsed .brand-header {
+  justify-content: center;
+  border-bottom: none;
+  padding: 4px 0 0;
+}
+
+.app-sidebar.is-collapsed .brand-icon {
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
 }
 
 .brand-title {
@@ -434,6 +476,19 @@ button {
   letter-spacing: 0.05em;
   color: var(--text-muted);
   font-weight: 600;
+}
+
+.ws-endpoint {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-endpoint.is-connected {
+  color: var(--text-muted);
 }
 
 .active-provider-label {
@@ -1518,6 +1573,75 @@ button {
   gap: 8px;
 }
 
+.scale-control {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scale-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.scale-bound {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  flex-shrink: 0;
+  width: 36px;
+}
+
+.scale-bound:last-child {
+  text-align: right;
+}
+
+.scale-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--glass-surface-3);
+  outline: none;
+  cursor: pointer;
+}
+
+.scale-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--btn-primary-bg);
+  border: 2px solid var(--bg-canvas);
+  box-shadow: 0 0 0 1px var(--border-active);
+  cursor: pointer;
+}
+
+.scale-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 2px var(--border-focus);
+}
+
+.scale-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scale-preset.is-active {
+  background-color: var(--btn-primary-bg);
+  color: var(--btn-primary-fg);
+  border-color: var(--btn-primary-bg);
+}
+
+.scale-preset.is-active:hover {
+  background-color: var(--btn-primary-hover);
+  color: var(--btn-primary-fg);
+  border-color: var(--btn-primary-hover);
+}
+
 .keys-table-wrapper {
   width: 100%;
   overflow-x: auto;
@@ -1527,9 +1651,48 @@ button {
 
 .keys-table {
   width: 100%;
-  min-width: 680px;
+  min-width: 760px;
   border-collapse: collapse;
   text-align: left;
+}
+
+.key-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: var(--text-dim);
+  cursor: grab;
+}
+
+.key-drag-handle:active {
+  cursor: grabbing;
+}
+
+.keys-table tr.is-dragging {
+  opacity: 0.45;
+}
+
+.key-edit-input {
+  width: 100%;
+  height: 28px;
+  margin-top: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--glass-code);
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--text-primary);
+  outline: none;
+}
+
+.key-edit-input:first-child {
+  margin-top: 0;
+}
+
+.key-edit-input:focus {
+  border-color: var(--border-focus);
 }
 
 .keys-table th {
