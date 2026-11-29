@@ -49,11 +49,9 @@
     "icon": "assets/icon.png",
     "linux": {
       "target": [
-        "AppImage",
-        "deb"
+        "AppImage"
       ],
       "category": "Utility"
     }
   }
 }
-
