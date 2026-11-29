@@ -283,7 +283,10 @@
                   <h2 class="setting-card-title">API Keys</h2>
                   <p class="setting-card-subtitle">Drag a row to set failover order. The top key is tried first. Edit a row to change its label, model, or secret.</p>
                 </div>
-                <span class="badge badge-active" id="failoverIndicatorBadge">● Failover Active</span>
+                <div class="setting-title-row">
+                  <button type="button" class="btn btn-sm" id="testAllKeysBtn">Test all</button>
+                  <span class="badge badge-active" id="failoverIndicatorBadge">● Failover Active</span>
+                </div>
               </div>
 
               <div class="keys-table-wrapper" id="keysTableWrapper">

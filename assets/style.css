@@ -52,6 +52,15 @@
   --error-bg: rgba(239, 68, 68, 0.1);
   --error-border: rgba(248, 113, 113, 0.3);
 
+  /* Small accents: green for healthy, amber while work is in progress */
+  --ok-fg: #86efac;
+  --ok-bg: rgba(34, 197, 94, 0.14);
+  --ok-border: rgba(74, 222, 128, 0.38);
+  --ok-solid: #4ade80;
+  --warn-fg: #fcd34d;
+  --warn-bg: rgba(245, 158, 11, 0.12);
+  --warn-border: rgba(251, 191, 36, 0.35);
+
   /* System Font Stack */
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
@@ -115,6 +124,15 @@
   --error-fg: #b91c1c;
   --error-bg: rgba(220, 38, 38, 0.08);
   --error-border: rgba(220, 38, 38, 0.28);
+
+  /* Small accents: green for healthy, amber while work is in progress */
+  --ok-fg: #166534;
+  --ok-bg: rgba(22, 163, 74, 0.12);
+  --ok-border: rgba(22, 163, 74, 0.32);
+  --ok-solid: #16a34a;
+  --warn-fg: #92400e;
+  --warn-bg: rgba(217, 119, 6, 0.12);
+  --warn-border: rgba(180, 83, 9, 0.3);
 }
 
 /* ==========================================================================
@@ -462,8 +480,8 @@ button {
 }
 
 .status-dot.connected {
-  background-color: var(--text-primary);
-  box-shadow: 0 0 8px var(--border-active);
+  background-color: var(--ok-solid);
+  box-shadow: 0 0 8px var(--ok-border);
 }
 
 .status-dot.disconnected {
@@ -488,7 +506,7 @@ button {
 }
 
 .ws-endpoint.is-connected {
-  color: var(--text-muted);
+  color: var(--ok-fg);
 }
 
 .active-provider-label {
@@ -573,15 +591,15 @@ button {
 }
 
 .badge.badge-primary {
-  background-color: var(--btn-primary-bg);
-  color: var(--btn-primary-fg);
-  border-color: var(--btn-primary-bg);
+  background-color: var(--ok-bg);
+  color: var(--ok-fg);
+  border-color: var(--ok-border);
 }
 
 .badge.badge-active {
-  background-color: var(--badge-active-bg);
-  color: var(--text-primary);
-  border-color: var(--border-active);
+  background-color: var(--ok-bg);
+  color: var(--ok-fg);
+  border-color: var(--ok-border);
 }
 
 .badge.badge-error {
@@ -642,6 +660,19 @@ button {
   background-color: var(--btn-primary-hover);
   color: var(--btn-primary-fg);
   border-color: var(--btn-primary-hover);
+}
+
+.btn-ok {
+  background-color: var(--ok-solid);
+  color: #052e16;
+  border-color: var(--ok-solid);
+}
+
+.btn-ok:hover {
+  background-color: var(--ok-solid);
+  color: #052e16;
+  border-color: var(--ok-solid);
+  filter: brightness(0.92);
 }
 
 .btn-sm {
@@ -823,7 +854,7 @@ button {
 
 .progress-fill {
   height: 100%;
-  background-color: var(--text-primary);
+  background-color: var(--ok-solid);
   border-radius: var(--radius-full);
   transition: width 0.25s ease;
 }
@@ -889,7 +920,7 @@ button {
 }
 
 .progress-step-row.status-done .progress-step-icon {
-  color: var(--text-primary);
+  color: var(--ok-solid);
 }
 
 .progress-step-row.status-failed .progress-step-icon {
@@ -899,7 +930,17 @@ button {
 .progress-step-row.status-running .progress-step-icon,
 .progress-step-row.status-retrying .progress-step-icon,
 .progress-step-row.status-waiting .progress-step-icon {
-  color: var(--text-primary);
+  color: var(--warn-fg);
+}
+
+.progress-step-row.status-done .progress-step-sub {
+  color: var(--ok-fg);
+}
+
+.progress-step-row.status-running .progress-step-sub,
+.progress-step-row.status-retrying .progress-step-sub,
+.progress-step-row.status-waiting .progress-step-sub {
+  color: var(--warn-fg);
 }
 
 .progress-step-text {

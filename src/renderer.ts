@@ -53,6 +53,7 @@ const progressStepsList = document.getElementById("progressStepsList") as HTMLDi
 
 // --- DOM Elements: Settings View ---
 const refreshSettingsBtn = document.getElementById("refreshSettingsBtn") as HTMLButtonElement;
+const testAllKeysBtn = document.getElementById("testAllKeysBtn") as HTMLButtonElement | null;
 const keysTableBody = document.getElementById("keysTableBody") as HTMLTableSectionElement;
 const keysEmptyState = document.getElementById("keysEmptyState") as HTMLDivElement;
 const autoApproveToggle = document.getElementById("autoApproveToggle") as HTMLInputElement;
@@ -1789,6 +1790,27 @@ async function fetchSettings(): Promise<SettingsData> {
 
 let editingKeyId: number | null = null;
 let keyDragCommitted = false;
+const passedKeyIds = new Set<number>();
+const failedKeyIds = new Set<number>();
+
+function testButtonMarkup(id: number): string {
+  if (passedKeyIds.has(id)) return `<button type="button" class="btn btn-sm btn-ok" data-key-test="${id}">✓ OK</button>`;
+  if (failedKeyIds.has(id)) return `<button type="button" class="btn btn-sm" data-key-test="${id}"><span style="color: var(--error-fg);">✕ Fail</span></button>`;
+  return `<button type="button" class="btn btn-sm" data-key-test="${id}">Test</button>`;
+}
+
+async function runKeyTest(id: number): Promise<{ ok: boolean; error: string }> {
+  const res = await fetch(`${BACKEND_BASE}/keys/${id}/test`, { method: "POST" });
+  const resData = await res.json();
+  if (resData.ok) {
+    passedKeyIds.add(id);
+    failedKeyIds.delete(id);
+    return { ok: true, error: "" };
+  }
+  failedKeyIds.add(id);
+  passedKeyIds.delete(id);
+  return { ok: false, error: resData.error || "Key test failed" };
+}
 
 function keyRowOrder(): number[] {
   return Array.from(keysTableBody.querySelectorAll<HTMLTableRowElement>("tr[data-key-id]"))
@@ -1920,7 +1942,7 @@ async function renderKeysTable() {
               ? `<button type="button" class="btn btn-primary btn-sm" data-key-save="${k.id}">Save</button>
                  <button type="button" class="btn btn-sm" data-key-cancel="${k.id}">Cancel</button>`
               : `<button type="button" class="btn btn-sm" data-key-edit="${k.id}">Edit</button>
-                 <button type="button" class="btn btn-sm" data-key-test="${k.id}">Test</button>
+                 ${testButtonMarkup(k.id)}
                  <button type="button" class="btn btn-sm btn-icon" data-key-delete="${k.id}" title="Delete key">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="3 6 5 6 21 6"></polyline>
@@ -2002,6 +2024,8 @@ async function renderKeysTable() {
             throw new Error(detail);
           }
           editingKeyId = null;
+          passedKeyIds.delete(k.id);
+          failedKeyIds.delete(k.id);
           showToast(`Updated "${label}"`);
           renderKeysTable();
         } catch (err: any) {
@@ -2013,7 +2037,6 @@ async function renderKeysTable() {
       const testBtn = tr.querySelector(`button[data-key-test="${k.id}"]`) as HTMLButtonElement | null;
       testBtn?.addEventListener("click", async () => {
         if (!testBtn) return;
-        const origText = testBtn.innerHTML;
         testBtn.disabled = true;
         testBtn.innerHTML = `
           <svg class="spinner-icon" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2">
@@ -2022,25 +2045,18 @@ async function renderKeysTable() {
         `;
 
         try {
-          const res = await fetch(`${BACKEND_BASE}/keys/${k.id}/test`, { method: "POST" });
-          const resData = await res.json();
-          if (resData.ok) {
-            testBtn.innerHTML = `<span>✓ OK</span>`;
+          const result = await runKeyTest(k.id);
+          if (result.ok) {
             showToast(`Key "${k.label}" verified`);
           } else {
-            testBtn.innerHTML = `<span style="color: var(--error-fg);">✕ Fail</span>`;
-            showErrorModal(resData.error || "Key test failed", "Key Test Failed");
+            showErrorModal(result.error, "Key Test Failed");
           }
         } catch (err: any) {
-          testBtn.innerHTML = `<span style="color: var(--error-fg);">✕ Fail</span>`;
+          failedKeyIds.add(k.id);
+          passedKeyIds.delete(k.id);
           showErrorModal(err?.message || "Test request failed", "Key Test Failed");
-        } finally {
-          setTimeout(() => {
-            testBtn.disabled = false;
-            testBtn.innerHTML = origText;
-            renderKeysTable();
-          }, 1800);
         }
+        renderKeysTable();
       });
 
       const deleteBtn = tr.querySelector(`button[data-key-delete="${k.id}"]`) as HTMLButtonElement | null;
@@ -2054,6 +2070,8 @@ async function renderKeysTable() {
 
         try {
           await fetch(`${BACKEND_BASE}/keys/${k.id}`, { method: "DELETE" });
+          passedKeyIds.delete(k.id);
+          failedKeyIds.delete(k.id);
           showToast(`Deleted "${k.label}"`);
           renderKeysTable();
         } catch (err: any) {
@@ -2161,6 +2179,41 @@ addKeyForm.addEventListener("submit", async (e) => {
 
 refreshSettingsBtn.addEventListener("click", () => {
   loadSettingsPage();
+});
+
+testAllKeysBtn?.addEventListener("click", async () => {
+  if (!testAllKeysBtn) return;
+  let keys: ApiKeyItem[] = [];
+  try {
+    keys = await fetchKeys();
+  } catch (err: any) {
+    showErrorModal(err?.message || "Could not load API keys", "Test all failed");
+    return;
+  }
+  if (!keys.length) {
+    showToast("No API keys to test");
+    return;
+  }
+
+  const originalLabel = "Test all";
+  testAllKeysBtn.disabled = true;
+  let passed = 0;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    if (!key) continue;
+    testAllKeysBtn.textContent = `Testing ${i + 1}/${keys.length}`;
+    try {
+      const result = await runKeyTest(key.id);
+      if (result.ok) passed += 1;
+    } catch {
+      failedKeyIds.add(key.id);
+      passedKeyIds.delete(key.id);
+    }
+    await renderKeysTable();
+  }
+  testAllKeysBtn.disabled = false;
+  testAllKeysBtn.textContent = originalLabel;
+  showToast(`${passed} of ${keys.length} keys passed`);
 });
 
 // ============================================================================
